@@ -46,10 +46,11 @@ export const MOCK_COUNTS = {
 export const SECTION_TIME = { R: 30 * 60, L: 25 * 60 }; // section clocks in mocks (SST has its own 10 min)
 export const SECTION_NAMES = { SW: 'Part 1: Speaking & Writing', R: 'Part 2: Reading', L: 'Part 3: Listening' };
 
-// Task types that move each skill the most — used by "skill tests" and the weak-spot drill.
+// One-skill tests: only that skill's own tasks, one continuous section, ends with Submit.
 export const SKILL_TESTS = {
-  W: { SWT: 1, WE: 1, SST: 1, RWFIB: 3, LFIB: 2, WFD: 4 },
-  S: { RA: 3, RS: 5, DI: 3, RL: 1, ASQ: 3, SGD: 1, RTS: 1 },
-  R: { RWFIB: 4, RMCMA: 1, RO: 2, RFIB: 3, RMCSA: 1, HIW: 1, HCS: 1 },
-  L: { SST: 1, LMCMA: 1, LFIB: 2, HCS: 1, LMCSA: 1, SMW: 1, HIW: 2, WFD: 4, RS: 3 },
+  W: { SWT: 2, WE: 1, SST: 1, WFD: 5 },
+  S: { RA: 3, RS: 5, DI: 2, RL: 1, ASQ: 3, SGD: 1, RTS: 1 },
+  R: { RWFIB: 4, RMCMA: 1, RO: 2, RFIB: 3, RMCSA: 1 },
+  L: { SST: 1, LMCMA: 1, LFIB: 2, HCS: 1, LMCSA: 1, SMW: 1, HIW: 2, WFD: 3 },
 };
+export const SKILL_TEST_NAMES = { W: 'Writing test', S: 'Speaking test', R: 'Reading test', L: 'Listening test' };

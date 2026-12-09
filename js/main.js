@@ -2,12 +2,15 @@
 import * as V from './views.js';
 import { initBackground, bg } from './bg3d.js';
 import { TASKS } from './tasks.js';
+import { initUI } from './ui.js';
+
+initUI();
 
 // Theme (light by default, remembered per device)
 const themeBtn = document.getElementById('theme');
 const setTheme = dark => {
   document.body.classList.toggle('dark', dark);
-  themeBtn.textContent = dark ? '☀️' : '🌙';
+  themeBtn.setAttribute('aria-checked', String(dark));
   try { localStorage.setItem('pte-theme', dark ? 'dark' : 'light'); } catch {}
   bg().setTheme?.();
 };

@@ -2,7 +2,7 @@
 import { PASSAGES, REORDER, READ_ALOUD } from './bank/passages.js';
 import { LECTURES, DISCUSSIONS, SITUATIONS } from './bank/lectures.js';
 import { SENTENCES, ASQ, IMAGES, ESSAYS, PERSONAL_INTRO } from './bank/misc.js';
-import { ORDER, MOCK_COUNTS, SKILL_TESTS, TASKS } from './tasks.js';
+import { ORDER, MOCK_COUNTS, SKILL_TESTS, SKILL_TEST_NAMES, TASKS } from './tasks.js';
 
 export function rng(seed) {
   let a = (seed >>> 0) || 1;
@@ -138,14 +138,14 @@ export function buildMock(n, length = 'full') {
 export function buildSkillTest(skill, seed = Date.now()) {
   const r = rng(seed); const pick = picker(r);
   const plan = SKILL_TESTS[skill];
-  const sections = { SW: [], R: [], L: [] };
-  for (const t of ORDER) for (let i = 0; i < (plan[t] || 0); i++) sections[TASKS[t].section].push({ type: t, item: makeItem(t, r, pick) });
-  return ['SW', 'R', 'L'].map(k => ({ key: k, items: sections[k] })).filter(s => s.items.length);
+  const items = [];
+  for (const t of ORDER) for (let i = 0; i < (plan[t] || 0); i++) items.push({ type: t, item: makeItem(t, r, pick) });
+  return [{ key: 'X' + skill, label: SKILL_TEST_NAMES[skill], items }]; // single section: no part changes
 }
 
 export function buildDrill(types, seed = Date.now()) {
   const r = rng(seed); const pick = picker(r);
-  const sections = { SW: [], R: [], L: [] };
-  for (const t of ORDER.filter(t => types.includes(t))) for (let i = 0; i < 3; i++) sections[TASKS[t].section].push({ type: t, item: makeItem(t, r, pick) });
-  return ['SW', 'R', 'L'].map(k => ({ key: k, items: sections[k] })).filter(s => s.items.length);
+  const items = [];
+  for (const t of ORDER.filter(t => types.includes(t))) for (let i = 0; i < 3; i++) items.push({ type: t, item: makeItem(t, r, pick) });
+  return [{ key: 'XD', label: 'Mistake drill', items }];
 }

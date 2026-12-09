@@ -40,7 +40,8 @@ export function runExam({ title, mode = 'practice', sections, onFinish, hint }) 
   window.scrollTo(0, 0);
   const app = document.getElementById('app');
   const flat = [];
-  sections.forEach(s => s.items.forEach(it => flat.push({ ...it, section: s.key })));
+  sections.forEach(s => s.items.forEach(it => flat.push({ ...it, section: s.key, label: s.label })));
+  const secName = f => f.label || SECTION_NAMES[f.section] || '';
   const responses = flat.map(() => null);
   const audios = {};
   let aborted = false;
@@ -51,7 +52,7 @@ export function runExam({ title, mode = 'practice', sections, onFinish, hint }) 
     <div class="pte-top"><span class="logo">PTE <b>Academic</b></span><span class="grow"></span><span id="ptitle">${esc(title)}</span><span class="clock" id="clock">--:--</span></div>
     <div class="pte-sub"><span id="psec"></span><span id="pcount"></span></div>
     <div class="pte-body" id="pbody"></div>
-    <div class="pte-foot"><button class="pte-btn grey" id="quit">Save &amp; Exit</button><span style="flex:1"></span>
+    <div class="pte-foot"><button class="pte-btn grey" id="quit">Finish early</button><span style="flex:1"></span>
       ${canRecognise ? '' : '<span style="font-size:12px;color:#b26a00">⚠ Speech recognition needs Google Chrome/Edge — speaking will use typed transcripts.</span>'}
       <button class="pte-btn" id="next">Next</button></div></div>`;
   const body = app.querySelector('#pbody'), clockEl = app.querySelector('#clock');
@@ -127,7 +128,9 @@ export function runExam({ title, mode = 'practice', sections, onFinish, hint }) 
     if (f.section !== curSection) sectionEnd = null;
     idx = i; curSection = f.section;
     const num = flat.slice(0, i + 1).filter(x => !TASKS[x.type].unscored).length;
-    app.querySelector('#psec').textContent = `${SECTION_NAMES[f.section]} · ${TASKS[f.type].name}`;
+    app.querySelector('#psec').textContent = `${secName(f)} · ${TASKS[f.type].name}`;
+    const nb = app.querySelector('#next'); const last = i === flat.length - 1;
+    nb.textContent = last ? 'Submit' : 'Next'; nb.classList.toggle('submit', last);
     app.querySelector('#pcount').textContent = TASKS[f.type].unscored ? 'Not scored' : `${num} of ${scored}`;
     if (strict && !sectionEnd && SECTION_TIME[f.section] && !(f.section === 'L' && f.type === 'SST')) sectionEnd = Date.now() + SECTION_TIME[f.section] * 1000;
     if (f.section === 'SW') sectionEnd = null;
