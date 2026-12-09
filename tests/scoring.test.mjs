@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { score, skillScores, band, grammarIssues, wordCount } from '../js/scoring.js';
+import { score, skillScores, band, grammarIssues, wordCount, issueText } from '../js/scoring.js';
+import { analyse } from '../js/patterns.js';
 
 test('WFD counts matched words and flags misspellings', () => {
   const item = { text: 'Students must submit their assignments before the deadline.' };
   const r = score('WFD', item, { text: 'students must submit their assignmets before deadline' });
   assert.equal(r.max, 8);
   assert.equal(r.raw, 6);
-  assert.ok(r.issues.some(i => /assignments/.test(i)));
+  assert.ok(r.issues.some(i => /assignments/.test(issueText(i)) && i.code === 'WFD_SPELLING'));
 });
 
 test('MCMA gives +1/-1 with floor 0', () => {
@@ -27,7 +28,7 @@ test('Essay outside 200-300 words gets form 0 and warning', () => {
   const item = { prompt: 'Technology in education', keywords: ['technology','education'] };
   const r = score('WE', item, { text: 'Technology helps education. '.repeat(20) });
   assert.equal(r.traits.Form, 0);
-  assert.ok(r.issues.some(i => /200/.test(i)));
+  assert.ok(r.issues.some(i => /200/.test(issueText(i)) && i.code === 'WE_LENGTH'));
 });
 
 test('SWT must be one sentence', () => {
@@ -58,4 +59,25 @@ test('skillScores and band', () => {
   assert.equal(band({ L: 79, R: 73, W: 71, S: 85 }).points, 10);
   assert.equal(band({ L: 82, R: 73, W: 63, S: 79 }).points, 0);
   assert.equal(wordCount('  one two  three '), 3);
+});
+
+test('mistake codes: WFD plural/small word, FIB word form', () => {
+  const w = score('WFD', { text: 'The results of the survey will be published.' }, { text: 'result of survey will be published' });
+  const codes = w.issues.map(i => i.code);
+  assert.ok(codes.includes('WFD_PLURAL'));
+  assert.ok(codes.includes('WFD_SMALL'));
+  const f = score('RWFIB', { segments: ['They ', ' energy.'], blanks: [{ answer: 'absorb' }] }, { answers: ['absorption'] });
+  assert.equal(f.issues[0].code, 'FIB_WORDFORM');
+});
+
+test('analyse finds recurring patterns across attempts and marks fixed ones', () => {
+  const mk = (codes, type = 'WFD') => ({ date: new Date().toISOString(), results: [{ type, ratio: 0.5, issues: codes.map(c => ({ code: c, msg: c })) }] });
+  const atts = [mk(['WFD_PLURAL']), mk([]), mk(['WFD_PLURAL', 'WFD_SMALL']), mk(['WFD_SMALL'])]; // newest first
+  const res = analyse(atts);
+  const plural = res.find(p => p.code === 'WFD_PLURAL');
+  const small = res.find(p => p.code === 'WFD_SMALL');
+  assert.equal(plural.attempts, 2);
+  assert.ok(plural.recurring);
+  assert.equal(small.fixed, true); // absent from the 2 most recent WFD attempts
+  assert.equal(plural.fixed, false);
 });

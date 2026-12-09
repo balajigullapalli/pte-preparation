@@ -15,11 +15,14 @@ Live site (after GitHub Pages is on): **https://balajigullapalli.github.io/pte-p
 | **Practice** | Any of the 22 question types, ×1/3/5/10. Practice mode lets you replay audio and skip prep time. |
 | **Evaluate** | Score for each question, each skill and overall, plus the points band. Shows your answer next to the correct or model answer, trait scores, and what went wrong. |
 | **Summarise** | What went wrong, how to improve, tricks and cheat codes, templates and how to learn. Ranked by impact on your gap skills. |
-| **Weak-Spot Drill** | Picks your 3 lowest task types, weighted towards Writing and Speaking. |
+| **My mistakes (coach)** | Spots **repeating mistake patterns** across all tests (50+ patterns: WFD plurals, small words, SWT form, essay structure, word-form errors in blanks, slow speech, pauses…). For each one: why it costs points, step-by-step fix, a **never-again rule**, and a one-click drill. Also builds a personal spelling list and fill-in-the-blank review list, and marks a mistake **fixed** once it stops appearing. |
+| **In-practice reminders** | In practice mode, each question shows your own mistake patterns and their rules before you answer. |
+| **Roadmap** | 6 steps from diagnosis to booking the real test, with the next action always on the home page. |
 | **2-Week Plan** | 14 days with checkboxes and one-click links to each exercise. |
 | **Tricks & Templates** | Strategy for every task, copy-ready templates and an exam-day checklist. |
 | **Trainers** | Spelling (for WFD/LFIB), collocations (for RWFIB) and a template memoriser. |
-| **History / Points** | Score chart against targets, plus an English-points calculator. |
+| **Progress** | Score chart against targets, English-points calculator, real-score baseline. |
+| **Light / dark** | Calm light theme by default; 🌙 toggle in the top bar. |
 
 ## How scoring works (please read)
 - **Exact marking:** all objective tasks are marked exactly as PTE does. This covers FIBs, MCQs, re-order pairs, HIW (−1 for wrong clicks), and WFD (one point per word).

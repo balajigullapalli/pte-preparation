@@ -1,6 +1,6 @@
 // Interactive 3D background: a glowing "Superior core", a target ring and four skill orbs
 // whose size/glow grows as each skill approaches its Superior target. Fails silently without WebGL.
-let api = { setProgress() {}, pulse() {} };
+let api = { setProgress() {}, pulse() {}, setTheme() {} };
 
 export async function initBackground(canvas) {
   let THREE;
@@ -10,7 +10,7 @@ export async function initBackground(canvas) {
   try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true }); } catch { return api; }
   renderer.setPixelRatio(Math.min(2, devicePixelRatio));
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x070a1f, 0.035);
+  scene.fog = new THREE.FogExp2(0xf6f7fb, 0.035);
   const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 200);
   camera.position.set(0, 0, 14);
 
@@ -20,14 +20,14 @@ export async function initBackground(canvas) {
 
   const group = new THREE.Group(); group.position.x = 4.2; scene.add(group);
   const core = new THREE.Mesh(new THREE.IcosahedronGeometry(1.9, 1),
-    new THREE.MeshStandardMaterial({ color: 0x2a1f6b, emissive: 0x3b1fa8, emissiveIntensity: 0.6, metalness: 0.6, roughness: 0.25, flatShading: true }));
+    new THREE.MeshStandardMaterial({ color: 0x6366f1, emissive: 0x312e81, emissiveIntensity: 0.35, metalness: 0.3, roughness: 0.35, flatShading: true }));
   group.add(core);
-  const wire = new THREE.Mesh(new THREE.IcosahedronGeometry(2.35, 1), new THREE.MeshBasicMaterial({ color: 0x22d3ee, wireframe: true, transparent: true, opacity: 0.35 }));
+  const wire = new THREE.Mesh(new THREE.IcosahedronGeometry(2.35, 1), new THREE.MeshBasicMaterial({ color: 0x0d9488, wireframe: true, transparent: true, opacity: 0.3 }));
   group.add(wire);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.03, 8, 160), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 }));
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.03, 8, 160), new THREE.MeshBasicMaterial({ color: 0x4f46e5, transparent: true, opacity: 0.4 }));
   ring.rotation.x = Math.PI / 2.4; group.add(ring);
 
-  const COLORS = { L: 0x38bdf8, R: 0xc6e03a, W: 0xe879f9, S: 0xa78bfa };
+  const COLORS = { L: 0x0284c7, R: 0x65a30d, W: 0xc026d3, S: 0x7c3aed };
   const orbs = {};
   Object.entries(COLORS).forEach(([k, c], i) => {
     const m = new THREE.Mesh(new THREE.SphereGeometry(0.32, 32, 32), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.8, roughness: 0.3 }));
@@ -40,7 +40,8 @@ export async function initBackground(canvas) {
   const N = 1600, pos = new Float32Array(N * 3);
   for (let i = 0; i < N; i++) { pos[i * 3] = (Math.random() - 0.5) * 80; pos[i * 3 + 1] = (Math.random() - 0.5) * 50; pos[i * 3 + 2] = (Math.random() - 0.5) * 60 - 10; }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const stars = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.08, color: 0xbfc8ff, transparent: true, opacity: 0.8 }));
+  const starMat = new THREE.PointsMaterial({ size: 0.08, color: 0x4f46e5, transparent: true, opacity: 0.35 });
+  const stars = new THREE.Points(g, starMat);
   scene.add(stars);
 
   let mx = 0, my = 0, pulse = 0;
@@ -68,7 +69,7 @@ export async function initBackground(canvas) {
       o.scale.setScalar(0.6 + u.cur * 0.9);
       u.halo.material.opacity = 0.08 + Math.max(0, u.cur - 0.7) * 0.6 + Math.sin(t * 3 + u.a) * 0.03;
     }
-    ring.material.opacity = 0.3 + Math.sin(t * 1.5) * 0.15;
+    ring.material.opacity = 0.25 + Math.sin(t * 1.5) * 0.12;
     stars.rotation.y = t * 0.01;
     camera.position.x += (mx * 3 - camera.position.x) * 0.04;
     camera.position.y += (-my * 2 - camera.position.y) * 0.04;
@@ -76,7 +77,15 @@ export async function initBackground(canvas) {
     renderer.render(scene, camera);
   })();
 
+  const applyTheme = () => {
+    const dark = document.body.classList.contains('dark');
+    scene.fog.color.set(dark ? 0x0f1222 : 0xf6f7fb);
+    starMat.color.set(dark ? 0xc7d2fe : 0x4f46e5); starMat.opacity = dark ? 0.7 : 0.35;
+    ring.material.color.set(dark ? 0xffffff : 0x4f46e5);
+  };
+  applyTheme();
   api = {
+    setTheme: applyTheme,
     setProgress(p) { for (const k in orbs) orbs[k].userData.target = Math.max(0.3, Math.min(1.2, p[k] ?? 0.5)); },
     pulse() { pulse = 1; },
   };

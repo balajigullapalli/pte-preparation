@@ -1,5 +1,6 @@
 // Strategy library ("tricks & cheat codes") per task type + the Summarise engine.
 import { TASKS, TARGETS, SKILLS } from './tasks.js';
+import { issueText } from './scoring.js';
 
 export const TIPS = {
   PI: { strategy: 'Unscored, but it calms your nerves and tests the mic. Speak naturally for ~25 seconds.', tricks: ['Use it as a microphone check: speak at normal volume, mic 2 fingers from your mouth, slightly to the side.'], template: 'Hello, my name is ___. I am from ___ and I currently live in Sydney. I work as ___. In my free time I enjoy ___. I am taking PTE Academic because I am applying for permanent residency in Australia. Thank you.', learn: [] },
@@ -71,7 +72,7 @@ export function summarise(results, skills) {
     if (TASKS[r.type]?.unscored) continue;
     byType[r.type] ??= { type: r.type, n: 0, sum: 0, issues: {} };
     const b = byType[r.type]; b.n++; b.sum += r.ratio;
-    for (const i of r.issues || []) { const k = i.replace(/"[^"]*"/g, '…').replace(/\d+/g, '#').slice(0, 70); b.issues[k] ??= { text: i, count: 0 }; b.issues[k].count++; }
+    for (const iss of r.issues || []) { const i = issueText(iss); const k = (iss.code || '') + i.replace(/"[^"]*"/g, '…').replace(/\d+/g, '#').slice(0, 60); b.issues[k] ??= { text: i, count: 0 }; b.issues[k].count++; }
   }
   const types = Object.values(byType).map(b => ({ ...b, avg: b.sum / b.n, top: Object.values(b.issues).sort((a, z) => z.count - a.count).slice(0, 4) }))
     .map(b => ({ ...b, priority: (1 - b.avg) * Object.values(TASKS[b.type].skills).reduce((a, c) => a + c, 0) * b.n }))

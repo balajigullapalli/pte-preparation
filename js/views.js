@@ -1,8 +1,9 @@
 // All pages of the site (except the exam frame itself).
 import { TASKS, ORDER, TARGETS, SKILLS, SECTION_NAMES } from './tasks.js';
 import { buildItems, buildMock, buildSkillTest, buildDrill, rng, shuffle } from './generate.js';
-import { score, skillScores, overall, band, words, lcsLen } from './scoring.js';
+import { score, skillScores, overall, band, words, lcsLen, issueText } from './scoring.js';
 import { TIPS, SKILL_ADVICE, summarise } from './feedback.js';
+import { PATTERNS, analyse, personalSpelling, personalFIB, remindersFor } from './patterns.js';
 import { runExam } from './runner.js';
 import * as store from './store.js';
 import { bg } from './bg3d.js';
@@ -15,13 +16,16 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const SUP = TARGETS.superior;
 const SK = ['L', 'R', 'W', 'S'];
 const COLOR = { L: 'var(--L)', R: 'var(--R)', W: 'var(--W)', S: 'var(--S)' };
-export const AUDIO = {}; // attemptId -> {index: url} (session only)
+export const AUDIO = {}; // attemptId -> [audioUrl per result] (this session only)
 
 export function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2200); }
-const chips = t => Object.keys(TASKS[t].skills).map(k => `<span class="chip ${k}">${k}</span>`).join(' ');
+const chips = t => Object.keys(TASKS[t].skills).map(k => `<span class="chip ${k}">${SKILLS[k]}</span>`).join(' ');
+const skillChips = ks => (ks || []).map(k => `<span class="chip ${k}">${SKILLS[k]}</span>`).join(' ');
 const pct = v => Math.round(v * 100) + '%';
 const cls = r => r >= 0.8 ? 'good' : r >= 0.5 ? 'mid' : 'bad';
+const pcls = r => r >= 0.8 ? 'pill-ok' : r >= 0.5 ? 'pill-mid' : 'pill-bad';
 const pointsBadge = b => `<span class="badge-points p${b.points}">${b.points === 20 ? '🏆' : b.points === 10 ? '⭐' : '⚠️'} ${b.name} · ${b.points} points</span>`;
+const copy = (txt, msg = 'Copied') => { navigator.clipboard?.writeText(txt); toast(msg); };
 
 function gauge(k, value, target) {
   const r = 52, c = 2 * Math.PI * r, arc = 0.75;
@@ -29,28 +33,37 @@ function gauge(k, value, target) {
   const tg = (target - 10) / 80;
   const ang = (-225 + tg * 270) * Math.PI / 180;
   const ok = value != null && value >= target;
-  return `<div class="gauge"><svg viewBox="0 0 130 120">
-    <circle cx="65" cy="65" r="${r}" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="11" stroke-dasharray="${c * arc} ${c}" transform="rotate(135 65 65)" stroke-linecap="round"/>
-    <circle class="garc" cx="65" cy="65" r="${r}" fill="none" stroke="${COLOR[k]}" stroke-width="11" stroke-dasharray="0 ${c}" data-len="${c * arc * v}" data-c="${c}" transform="rotate(135 65 65)" stroke-linecap="round" style="transition:stroke-dasharray 1.4s cubic-bezier(.2,.8,.2,1);filter:drop-shadow(0 0 6px ${COLOR[k]})"/>
-    <line x1="${65 + 40 * Math.cos(ang)}" y1="${65 + 40 * Math.sin(ang)}" x2="${65 + 62 * Math.cos(ang)}" y2="${65 + 62 * Math.sin(ang)}" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
-    <text x="65" y="70" text-anchor="middle" fill="#fff" font-family="Outfit" font-size="28" font-weight="800">${value ?? '—'}</text>
-    <text x="65" y="92" text-anchor="middle" fill="${ok ? '#34d399' : '#9aa3c7'}" font-size="11">${ok ? '✓ Superior' : 'target ' + target}</text></svg>
+  return `<div class="gauge"><svg viewBox="0 0 130 118">
+    <circle cx="65" cy="65" r="${r}" fill="none" stroke="var(--surface2)" stroke-width="11" stroke-dasharray="${c * arc} ${c}" transform="rotate(135 65 65)" stroke-linecap="round"/>
+    <circle class="garc" cx="65" cy="65" r="${r}" fill="none" stroke="${COLOR[k]}" stroke-width="11" stroke-dasharray="0 ${c}" data-len="${c * arc * v}" data-c="${c}" transform="rotate(135 65 65)" stroke-linecap="round" style="transition:stroke-dasharray 1.4s cubic-bezier(.2,.8,.2,1)"/>
+    <line x1="${65 + 40 * Math.cos(ang)}" y1="${65 + 40 * Math.sin(ang)}" x2="${65 + 62 * Math.cos(ang)}" y2="${65 + 62 * Math.sin(ang)}" stroke="var(--text)" stroke-width="3" stroke-linecap="round"/>
+    <text x="65" y="70" text-anchor="middle" fill="var(--text)" font-family="Outfit" font-size="28" font-weight="800">${value ?? '—'}</text>
+    <text x="65" y="92" text-anchor="middle" fill="${ok ? 'var(--good)' : 'var(--muted)'}" font-size="11" font-weight="600">${ok ? '✓ Superior' : 'target ' + target}</text></svg>
     <div class="t">${SKILLS[k]}</div></div>`;
 }
 const animateGauges = () => requestAnimationFrame(() => setTimeout(() => document.querySelectorAll('.garc').forEach(a => a.setAttribute('stroke-dasharray', `${a.dataset.len} ${a.dataset.c}`)), 60));
 
 function superiorProgress(s) {
-  const ks = SK.filter(k => s[k] != null); if (!ks.length) return 0;
-  return ks.reduce((a, k) => a + Math.min(1, Math.max(0, (s[k] - 10) / (SUP[k] - 10))), 0) / 4;
+  return SK.reduce((a, k) => a + (s[k] == null ? 0 : Math.min(1, Math.max(0, (s[k] - 10) / (SUP[k] - 10)))), 0) / 4;
 }
 function skillBars(s, show = SK) {
-  return show.filter(k => s[k] != null).map(k => `<div class="skillbar"><div class="head"><span>${SKILLS[k]}</span><span><b>${s[k]}</b> <span class="muted">/ target ${SUP[k]}</span> ${s[k] >= SUP[k] ? '<span class="pill-ok">✓</span>' : `<span class="pill-bad">+${SUP[k] - s[k]}</span>`}</span></div>
+  return show.filter(k => s[k] != null).map(k => `<div class="skillbar"><div class="head"><span>${SKILLS[k]}</span><span><b>${s[k]}</b> <span class="muted">/ target ${SUP[k]}</span> ${s[k] >= SUP[k] ? '<span class="pill-ok">✓</span>' : `<span class="pill-bad">needs +${SUP[k] - s[k]}</span>`}</span></div>
     <div class="track"><div class="fill" style="width:${(s[k] - 10) / 80 * 100}%;background:${COLOR[k]}"></div><div class="target" style="left:${(SUP[k] - 10) / 80 * 100}%"></div></div></div>`).join('');
 }
+const currentSkills = () => { const s = store.load(); return { ...s.baseline, ...store.meter().skills }; };
+const nextMockNo = () => Math.max(0, ...Object.keys(store.load().mocksDone).map(k => +k.split('-')[0])) + 1;
 
 // ---------------- exam start + finish ----------------
+function hint(type) {
+  const rem = remindersFor(type, store.load().attempts);
+  const tip = TIPS[type];
+  return `<div class="coachbar">${rem.length
+    ? rem.map(p => `⚠️ <b>Your mistake pattern:</b> ${esc(p.title)} (seen ${p.count}×) — <b>Rule:</b> ${esc(p.rule)}`).join('<br>')
+    : `💡 <b>Tip:</b> ${esc(tip.tricks[0])}`}
+    <details><summary>More tips for ${TASKS[type].name}</summary><ul>${tip.tricks.map(t => `<li>${esc(t)}</li>`).join('')}</ul>${tip.template ? `<div style="white-space:pre-wrap;background:#fff;border:1px dashed #ccc;padding:8px;border-radius:4px">${esc(tip.template)}</div>` : ''}</details></div>`;
+}
 function start({ title, mode, sections, meta = {} }) {
-  runExam({ title, mode, sections, onFinish: (out, partial) => {
+  runExam({ title, mode, sections, hint: mode === 'practice' ? hint : null, onFinish: (out, partial) => {
     const results = out.map(o => ({ type: o.type, item: o.item, response: o.response, ...score(o.type, o.item, o.response) }));
     const skills = skillScores(results);
     const att = { id: 'a' + Date.now().toString(36), date: new Date().toISOString(), title, mode, partial, ...meta,
@@ -63,111 +76,184 @@ function start({ title, mode, sections, meta = {} }) {
 export const startPractice = (type, n) => start({ title: `${TASKS[type].name} ×${n}`, mode: 'practice', sections: [{ key: TASKS[type].section, items: buildItems(type, n, Date.now()) }], meta: { kind: 'practice', types: [type] } });
 export const startMock = (n, length) => start({ title: `Mock Test #${n} (${length === 'quick' ? 'Quick' : 'Full'})`, mode: 'mock', sections: buildMock(n, length), meta: { kind: 'mock', mockNo: n, length } });
 export const startSkill = k => start({ title: `${SKILLS[k]}-only test`, mode: 'mock', sections: buildSkillTest(k, Date.now()), meta: { kind: 'skill', skill: k } });
-export const startDrill = types => start({ title: 'Weak-spot drill', mode: 'practice', sections: buildDrill(types, Date.now()), meta: { kind: 'drill', types } });
+export const startDrill = types => start({ title: 'Mistake drill: ' + types.map(t => TASKS[t].name).join(', '), mode: 'practice', sections: buildDrill(types, Date.now()), meta: { kind: 'drill', types } });
+
+// ---------------- ROADMAP (the guide) ----------------
+function roadmap() {
+  const s = store.load(); const atts = s.attempts; const m = currentSkills();
+  const pats = analyse(atts); const active = codes => pats.some(p => !p.fixed && codes.includes(p.code));
+  const tried = types => types.every(t => atts.some(a => (a.results || []).some(r => r.type === t)));
+  const mocks = atts.filter(a => a.kind === 'mock' && !a.partial);
+  const topTask = pats.find(p => !p.fixed)?.drill;
+  return [
+    { t: 'Diagnose', d: 'Take one quick mock to find your real weak spots.', done: mocks.length > 0, go: ['Start a quick mock', `#/mock/start/${nextMockNo()}/quick`] },
+    { t: 'Remove zero-score traps', d: 'SWT = 1 sentence, SST 50–70 words, essay 200–300, never silent, never leave blanks.', done: tried(['SWT', 'WE', 'SST']) && !active(['SWT_FORM', 'SST_LENGTH', 'WE_LENGTH', 'SPK_SILENCE', 'FIB_EMPTY', 'EMPTY']), go: ['Take the Writing-only test', '#/skill/W'] },
+    { t: 'Writing → 85', d: 'WFD spelling, essay template, SWT formula. Biggest gap (+14 from your real test).', done: m.W >= SUP.W, go: topTask && PATTERNS[pats.find(p => !p.fixed)?.code]?.skill?.includes('W') ? [topTask[0], topTask[1]] : ['Practise Write From Dictation ×10', '#/go/WFD/10'] },
+    { t: 'Speaking → 88', d: 'Fluency first: start instantly, never stop, templates for DI/RL.', done: m.S >= SUP.S, go: ['Take the Speaking-only test', '#/skill/S'] },
+    { t: 'Prove it', d: 'Superior in 2 mocks in a row (all four skills).', done: mocks.length >= 2 && mocks.slice(0, 2).every(a => band(a.skills).points === 20), go: ['Take a full mock', `#/mock/start/${nextMockNo()}/full`] },
+    { t: 'Book the real test', d: 'Book PTE Academic at Pearson Parramatta, then follow the exam-day checklist.', done: false, go: ['Read the exam-day checklist', '#/tricks/day'] },
+  ];
+}
 
 // ---------------- HOME ----------------
 export function home() {
   const s = store.load();
   const m = store.meter();
   const hasData = Object.keys(m.skills).length > 0;
-  const shown = hasData ? { ...s.baseline, ...m.skills } : s.baseline;
+  const shown = currentSkills();
   const prog = superiorProgress(shown);
   const b = band(shown);
-  const last = s.attempts[0];
   bg().setProgress(Object.fromEntries(SK.map(k => [k, shown[k] / SUP[k]])));
-  const nextMock = Math.max(0, ...Object.keys(s.mocksDone).map(k => +k.split('-')[0])) + 1;
+  const stages = roadmap(); const now = stages.findIndex(x => !x.done);
+  const cur = stages[now];
+  const pats = analyse(s.attempts).filter(p => !p.fixed).slice(0, 3);
   app().innerHTML = `
-  <section class="hero">
+  ${!s.seenIntro ? `<div class="card primary reveal" id="intro"><div class="row"><h3 style="margin:0">👋 Welcome! Here's how to use this site</h3><span class="spacer"></span><button class="btn sm ghost" id="gotit">Got it</button></div>
+    <div class="grid g3 mt">
+      <div><b>1. Take a test</b><p class="small muted">A quick mock, one section, or a single question type.</p></div>
+      <div><b>2. Evaluate → Summarise</b><p class="small muted">See your score, what went wrong and the trick to fix it.</p></div>
+      <div><b>3. Follow "My mistakes"</b><p class="small muted">The site spots your repeating mistakes and drills them until they're gone.</p></div></div></div>` : ''}
+  <section class="hero mt">
     <div>
       <span class="chip">🇦🇺 Australian PR · Superior English = 20 points</span>
-      <h1 class="mt">Road to <span class="gradtext">Superior</span><br>L69 · R70 · W85 · S88</h1>
-      <p class="lead">Real PTE-style mocks, section practice and instant evaluation — with tricks, templates and a meter that tracks how close you are after every exam.</p>
-      <div class="row mt"><a class="btn big" href="#/mock/start/${nextMock}/full">▶ Start Mock #${nextMock}</a><a class="btn ghost big" href="#/practice">Practice a section</a></div>
-      <p class="small muted mt">Your best real result: L${s.baseline.L} R${s.baseline.R} W${s.baseline.W} S${s.baseline.S} → <b style="color:var(--amber)">Proficient (10 pts)</b>. Gap: Writing +${Math.max(0, SUP.W - s.baseline.W)}, Speaking +${Math.max(0, SUP.S - s.baseline.S)}.</p>
+      <h1 class="mt">Your road to <span class="gradtext">Superior</span></h1>
+      <p class="lead">Targets: <b style="color:var(--L)">Listening 69</b> · <b style="color:var(--R)">Reading 70</b> · <b style="color:var(--W)">Writing 85</b> · <b style="color:var(--S)">Speaking 88</b> — all in one test.</p>
+      <div class="card mt" style="border-left:4px solid var(--primary)">
+        <div class="small muted">STEP ${now + 1} OF 6 · ${esc(cur.t.toUpperCase())}</div>
+        <h3 style="margin:.3em 0">${esc(cur.d)}</h3>
+        <a class="btn big mt" href="${cur.go[1]}">▶ ${esc(cur.go[0])}</a>
+      </div>
     </div>
-    <div class="card meter reveal">
-      <div class="row"><h3 style="margin:0">Superior Meter</h3><span class="spacer"></span>${pointsBadge(b)}</div>
-      <p class="small muted">${hasData ? 'Recency-weighted estimate from your last attempts (skills not practised yet use your real PTE baseline).' : 'Showing your real PTE baseline — take a mock or practice to start the meter.'}</p>
+    <div class="card reveal">
+      <div class="row"><h3 style="margin:0">Superior meter</h3><span class="spacer"></span>${pointsBadge(b)}</div>
+      <p class="small muted">${hasData ? 'Updated after every test (recent tests count most).' : 'Showing your real PTE result. Take any test to start tracking.'}</p>
       <div class="gauges">${SK.map(k => gauge(k, shown[k], SUP[k])).join('')}</div>
-      <div class="row mt"><span class="big gradtext">${Math.round(prog * 100)}%</span><span class="muted">of the way to Superior in all four skills</span></div>
+      <div class="row mt"><span class="bignum">${Math.round(prog * 100)}%</span><span class="muted">of the way to Superior</span></div>
       <div class="progressline"><div style="width:0" id="pl"></div></div>
-      <p class="small mt">${SK.filter(k => shown[k] < SUP[k]).map(k => `<span class="chip ${k}">${SKILLS[k]} needs +${SUP[k] - shown[k]}</span>`).join(' ') || '🎉 All four skills at Superior level — book the test when you hit this 2–3 times in a row!'}</p>
+      <p class="small mt" style="margin-bottom:0">${SK.filter(k => shown[k] < SUP[k]).map(k => `<span class="chip ${k}">${SKILLS[k]} needs +${SUP[k] - shown[k]}</span>`).join(' ') || '🎉 All four skills at Superior — prove it in 2 mocks, then book!'}</p>
     </div>
   </section>
-  <h2 class="mt2">What do you want to do?</h2>
+
+  <h2 class="mt2">Your roadmap</h2>
+  <div class="roadmap">${stages.map((x, i) => `<a class="stage ${x.done ? 'done' : i === now ? 'now' : ''}" href="${x.go[1]}" style="text-decoration:none;color:inherit"><div class="n">${x.done ? '✓' : i + 1}</div><b>${esc(x.t)}</b><span class="muted">${esc(x.d)}</span></a>`).join('')}</div>
+
+  ${pats.length ? `<div class="row mt2"><h2 style="margin:0">Fix these mistakes next</h2><span class="spacer"></span><a href="#/coach">See all my mistakes →</a></div>
+  <div class="grid g3 mt">${pats.map(p => `<div class="card"><div class="row">${skillChips(p.skill)}<span class="spacer"></span><span class="chip bad">${p.count}× ${p.recurring ? '· repeating' : ''}</span></div>
+    <h3 class="mt" style="font-size:1.05rem">${esc(p.title)}</h3><div class="rule small">✅ ${esc(p.rule)}</div><a class="btn sm mt" href="${p.drill[1]}">${esc(p.drill[0])}</a></div>`).join('')}</div>` : ''}
+
+  <h2 class="mt2">Start something</h2>
   <div class="grid g3">
-    ${[['📝', 'Full Mock Test', 'Complete exam, real order & timings, one-play audio. Unlimited mocks.', '#/mock'],
-       ['⚡', 'Quick Mock', 'All 22 task types in ~45 minutes.', `#/mock/start/${nextMock}/quick`],
-       ['✍️', 'Writing-only Test', 'Essay, SWT, SST, WFD, FIBs — everything that moves Writing (+14 needed).', '#/skill/W'],
-       ['🎙️', 'Speaking-only Test', 'RA, RS, DI, RL, ASQ, SGD, RTS (+3 needed).', '#/skill/S'],
-       ['🎯', 'Practice by task', 'Any of the 22 question types, as many times as you like.', '#/practice'],
-       ['🩺', 'Weak-Spot Drill', 'Auto-picks your 3 lowest-scoring task types.', '#/drill'],
-       ['📅', '2-Week Plan', 'Day-by-day plan focused on Writing & Speaking.', '#/plan'],
-       ['🧠', 'Tricks & Templates', 'Cheat codes, templates and exam-day secrets.', '#/tricks'],
-       ['🔤', 'Trainers', 'Spelling, collocations and template memoriser.', '#/trainers']]
-      .map(([i, t, d, h]) => `<a class="card action" href="${h}"><div class="ico">${i}</div><h3>${t}</h3><p class="muted small">${d}</p></a>`).join('')}
-  </div>
-  ${last ? `<h2 class="mt2">Latest attempt</h2><a class="card action" href="#/results/${last.id}"><div class="row"><b>${esc(last.title)}</b><span class="spacer"></span><span class="muted small">${new Date(last.date).toLocaleString()}</span></div>
-    <div class="grid g2 mt"><div>${skillBars(last.skills)}</div><div class="row" style="justify-content:center"><div style="text-align:center"><div class="big gradtext" style="font-family:Outfit;font-size:3rem;font-weight:800">${last.overall}</div><div class="muted small">overall (estimate)</div></div></div></div></a>` : ''}
-  <h2 class="mt2">Your real PTE score (baseline)</h2>
-  <div class="card"><div class="row">${SK.map(k => `<label>${SKILLS[k]} <input class="field" style="width:80px" type="number" min="10" max="90" data-k="${k}" value="${s.baseline[k]}"></label>`).join('')}<button class="btn sm" id="savebase">Save</button></div>
-  <p class="small muted">Update this after each real PTE test. Superior must come from ONE sitting.</p></div>`;
+    ${[['📝', 'Mock test', 'Full (2 h) or quick (45 min) — real order, timings and one-play audio.', '#/mock'],
+       ['✍️', 'Writing only', 'Essay, SWT, SST, dictation and fill-in-the-blanks. Your biggest gap.', '#/skill/W'],
+       ['🎙️', 'Speaking only', 'Read Aloud, Repeat Sentence, Describe Image and more.', '#/skill/S'],
+       ['🎯', 'One question type', 'Practise any of the 22 tasks, as many times as you like.', '#/practice'],
+       ['🩺', 'My mistakes', 'Your repeating mistakes, the rule to fix each one, and drills.', '#/coach'],
+       ['📅', '2-week plan', 'A day-by-day plan with checkboxes.', '#/plan']]
+      .map(([i, t, d, h]) => `<a class="card action" href="${h}"><div class="ico">${i}</div><h3>${t}</h3><p class="muted small" style="margin:0">${d}</p></a>`).join('')}
+  </div>`;
   requestAnimationFrame(() => { $('#pl') && ($('#pl').style.width = Math.round(prog * 100) + '%'); });
   animateGauges();
-  $('#savebase').onclick = () => { document.querySelectorAll('[data-k]').forEach(i => s.baseline[i.dataset.k] = Math.max(10, Math.min(90, +i.value || 10))); store.save(); toast('Baseline saved'); home(); };
-  document.querySelectorAll('.action').forEach(a => a.addEventListener('pointermove', e => { const r = a.getBoundingClientRect(); a.style.setProperty('--mx', (e.clientX - r.left) / r.width * 100 + '%'); a.style.setProperty('--my', (e.clientY - r.top) / r.height * 100 + '%'); }));
+  $('#gotit') && ($('#gotit').onclick = () => { s.seenIntro = true; store.save(); $('#intro').remove(); });
 }
 
 // ---------------- MOCKS ----------------
 export function mocks() {
-  const s = store.load();
-  const done = s.mocksDone;
-  const maxN = Math.max(0, ...Object.keys(done).map(k => +k.split('-')[0]));
+  const done = store.load().mocksDone;
+  const maxN = nextMockNo() - 1;
   const list = Array.from({ length: Math.max(12, maxN + 6) }, (_, i) => i + 1);
-  app().innerHTML = `<h1>Mock Tests <span class="gradtext">∞</span></h1>
-  <p class="muted">Every mock number is a different, fixed combination of questions from the bank — so Mock #7 is always the same test and you can retake it. Full mock ≈ 2 hours (like the real exam). Quick mock ≈ 45 minutes.</p>
-  <div class="card row"><b>Go to mock #</b><input id="mn" class="field" type="number" min="1" value="${maxN + 1}" style="width:100px">
-    <button class="btn" id="gofull">Full mock</button><button class="btn ghost" id="goquick">Quick mock</button></div>
+  app().innerHTML = `<h1>Mock tests</h1>
+  <p class="muted">Each mock number is a fixed set of questions, so you can retake Mock #7 later and compare. <b>Full</b> ≈ 2 hours like the real exam; <b>Quick</b> ≈ 45 minutes with every task type.</p>
+  <div class="card row"><b>Mock #</b><input id="mn" class="field" type="number" min="1" value="${maxN + 1}" style="width:100px">
+    <button class="btn" id="gofull">Start full mock</button><button class="btn ghost" id="goquick">Start quick mock</button></div>
   <div class="grid g4 mt">${list.map(n => {
     const f = done[`${n}-full`], q = done[`${n}-quick`];
-    return `<div class="card"><div class="row"><h3 style="margin:0">Mock #${n}</h3><span class="spacer"></span>${f || q ? '<span class="pill-ok">✓</span>' : ''}</div>
-      <p class="small muted">${f ? `Full: <a href="#/results/${f.id}">${f.overall}</a> ` : ''}${q ? `Quick: <a href="#/results/${q.id}">${q.overall}</a>` : ''}${!f && !q ? 'Not attempted yet' : ''}</p>
+    return `<div class="card"><div class="row"><h3 style="margin:0">Mock #${n}</h3><span class="spacer"></span>${f || q ? '<span class="chip good">done</span>' : ''}</div>
+      <p class="small muted">${f ? `Full: <a href="#/results/${f.id}">score ${f.overall}</a><br>` : ''}${q ? `Quick: <a href="#/results/${q.id}">score ${q.overall}</a>` : ''}${!f && !q ? 'Not taken yet' : ''}</p>
       <div class="row"><a class="btn sm" href="#/mock/start/${n}/full">Full</a><a class="btn sm ghost" href="#/mock/start/${n}/quick">Quick</a></div></div>`;
   }).join('')}</div>
-  <h2 class="mt2">Skill-only tests</h2>
-  <div class="grid g4">${SK.map(k => `<a class="card action" href="#/skill/${k}"><span class="chip ${k}">${SKILLS[k]}</span><h3 class="mt">${SKILLS[k]} only</h3><p class="small muted">Target ${SUP[k]}</p></a>`).join('')}</div>`;
+  <h2 class="mt2">One-skill tests</h2>
+  <div class="grid g4">${SK.map(k => `<a class="card action" href="#/skill/${k}"><span class="chip ${k}">${SKILLS[k]}</span><h3>${SKILLS[k]} only</h3><p class="small muted" style="margin:0">Target ${SUP[k]}</p></a>`).join('')}</div>`;
   $('#gofull').onclick = () => location.hash = `#/mock/start/${Math.max(1, +$('#mn').value || 1)}/full`;
   $('#goquick').onclick = () => location.hash = `#/mock/start/${Math.max(1, +$('#mn').value || 1)}/quick`;
 }
 
 // ---------------- PRACTICE ----------------
-export function practice() {
+export function practice(filter = 'all') {
   const st = store.typeStats();
-  const sec = k => ORDER.filter(t => TASKS[t].section === k);
-  app().innerHTML = `<h1>Practice by task type</h1>
-  <p class="muted">Pick any question type and how many questions. Each practice set ends with <b>Evaluate</b> and <b>Summarise</b>. Practice mode lets you replay audio and skip preparation time.</p>
-  ${['SW', 'R', 'L'].map(k => `<h2 class="mt2">${SECTION_NAMES[k]}</h2><div class="grid g3">${sec(k).map(t => `
-    <div class="card"><div class="row"><b>${TASKS[t].name}</b></div><div class="mt" style="margin-top:6px">${chips(t)}
-      ${st[t] ? `<span class="chip">avg ${pct(st[t].avg)}</span>` : ''}</div>
+  const rec = new Set(analyse(store.load().attempts).filter(p => !p.fixed).slice(0, 6).flatMap(p => p.types));
+  const show = t => filter === 'all' || TASKS[t].skills[filter];
+  app().innerHTML = `<h1>Practice one question type</h1>
+  <p class="muted">Choose a task and how many questions. Practice mode shows <b>tips and your mistake reminders</b> on screen, lets you replay audio and skip prep time.</p>
+  <div class="tabs">${[['all', 'All'], ['W', '✍️ Writing'], ['S', '🎙️ Speaking'], ['R', '📖 Reading'], ['L', '🎧 Listening']].map(([k, l]) => `<button data-f="${k}" class="${filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+  ${['SW', 'R', 'L'].map(k => { const ts = ORDER.filter(t => TASKS[t].section === k && show(t)); return ts.length ? `<h2 class="mt2">${SECTION_NAMES[k]}</h2><div class="grid g3">${ts.map(t => `
+    <div class="card"><div class="row"><b>${TASKS[t].name}</b><span class="spacer"></span>${rec.has(t) ? '<span class="chip bad">fix this</span>' : ''}</div>
+      <div style="margin:6px 0">${chips(t)} ${st[t] ? `<span class="chip ${st[t].avg >= .8 ? 'good' : st[t].avg >= .5 ? 'warn' : 'bad'}">your avg ${pct(st[t].avg)}</span>` : ''}</div>
       <p class="small muted">${esc(TIPS[t].strategy)}</p>
-      <div class="row">${[1, 3, 5, 10].map(n => `<a class="btn sm ${n === 3 ? '' : 'ghost'}" href="#/go/${t}/${n}">${n}</a>`).join('')}<a class="small" href="#/tricks/${t}">tricks →</a></div></div>`).join('')}</div>`).join('')}`;
+      <div class="row"><span class="small muted">Questions:</span>${[1, 3, 5, 10].map(n => `<a class="btn sm ${n === 3 ? '' : 'ghost'}" href="#/go/${t}/${n}">${n}</a>`).join('')}<span class="spacer"></span><a class="small" href="#/tricks/${t}">tips →</a></div></div>`).join('')}</div>` : ''; }).join('')}`;
+  document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => practice(b.dataset.f));
 }
 
-// ---------------- DRILL ----------------
-export function drill() {
-  const st = store.typeStats();
-  const ranked = ORDER.filter(t => st[t]).map(t => ({ t, avg: st[t].avg, w: Object.entries(TASKS[t].skills).reduce((a, [k, v]) => a + v * (k === 'W' ? 1.6 : k === 'S' ? 1.2 : 1), 0) }))
-    .sort((a, b) => (1 - b.avg) * b.w - (1 - a.avg) * a.w);
-  const weakest = ranked.slice(0, 3).map(x => x.t);
-  const fallback = ['WFD', 'WE', 'RS'];
-  const pick = weakest.length ? weakest : fallback;
-  app().innerHTML = `<h1>Weak-Spot Drill 🩺</h1>
-  <p class="muted">Ranks task types by (how badly you score) × (how much they move Writing and Speaking — your gap skills).</p>
-  <div class="card"><h3>Next drill: ${pick.map(t => TASKS[t].name).join(' · ')}</h3>
-    <p class="small muted">${weakest.length ? '3 questions of each.' : 'No history yet — starting with the three highest-impact tasks for your Writing & Speaking gap.'}</p>
-    <button class="btn big" id="go">Start drill</button></div>
-  ${ranked.length ? `<div class="card mt"><table class="t"><tr><th>Task</th><th>Skills</th><th>Your average</th></tr>${ranked.map(x => `<tr><td>${TASKS[x.t].name}</td><td>${chips(x.t)}</td><td class="${x.avg >= .8 ? 'pill-ok' : x.avg >= .5 ? 'pill-mid' : 'pill-bad'}">${pct(x.avg)}</td></tr>`).join('')}</table></div>` : ''}`;
-  $('#go').onclick = () => startDrill(pick);
+// ---------------- MISTAKE COACH ----------------
+function patternCard(p, { history, i = 0, compact = false } = {}) {
+  const prev = history?.[p.code];
+  const maxSev = 12;
+  return `<div class="card pattern mt reveal" style="animation-delay:${i * 60}ms">
+    <div class="row"><h3>${esc(p.title)}</h3>${skillChips(p.skill)}<span class="spacer"></span>
+      ${history ? (prev ? `<span class="chip bad">🔁 repeated — also in ${prev} earlier test${prev > 1 ? 's' : ''}</span>` : '<span class="chip warn">new this time</span>')
+        : `<span class="chip ${p.recentCount ? 'bad' : 'warn'}">${p.count}× in ${p.attempts} test${p.attempts > 1 ? 's' : ''} · ${p.recentCount ? 'still happening' : 'improving'}</span>`}</div>
+    ${!history ? `<div class="sev"><div style="width:${Math.min(100, p.severity / maxSev * 100)}%"></div></div>` : ''}
+    <div class="grid g2 mt">
+      <div>
+        <div class="why"><b>Why it costs points:</b> ${esc(p.why)}</div>
+        <h4 class="mt">How to fix it</h4><ol class="steps">${p.fix.map(f => `<li>${esc(f)}</li>`).join('')}</ol>
+      </div>
+      <div>
+        <div class="rule">✅ Never-again rule: ${esc(p.rule)}</div>
+        ${p.examples?.length ? `<h4 class="mt">Your examples</h4><ul class="issues small">${p.examples.slice(0, compact ? 2 : 4).map(e => `<li>${esc(e)}</li>`).join('')}</ul>` : ''}
+        <a class="btn sm mt" href="${p.drill[1]}">▶ ${esc(p.drill[0])}</a>
+      </div>
+    </div></div>`;
+}
+
+export function coach() {
+  const s = store.load();
+  const pats = analyse(s.attempts);
+  const active = pats.filter(p => !p.fixed), fixed = pats.filter(p => p.fixed);
+  const spell = personalSpelling(s.attempts), fib = personalFIB(s.attempts);
+  if (!pats.length) {
+    app().innerHTML = `<h1>My mistakes</h1><div class="card empty"><div class="ico">🩺</div><h3>No mistakes recorded yet</h3>
+      <p class="muted">Take any test and click <b>Evaluate</b>. The coach will spot your repeating mistakes, explain why they cost points, and give you a rule and a drill for each.</p>
+      <a class="btn" href="#/mock/start/${nextMockNo()}/quick">Start a quick mock</a> <a class="btn ghost" href="#/skill/W">Writing-only test</a></div>`;
+    return;
+  }
+  const drillTypes = [...new Set(active.flatMap(p => p.types))].filter(t => TASKS[t] && !TASKS[t].unscored).slice(0, 3);
+  const rules = active.slice(0, 8).map(p => p.rule);
+  app().innerHTML = `<h1>My mistakes 🩺</h1>
+  <p class="muted">The coach reads every test you've taken, finds the mistakes you <b>repeat</b>, and ranks them by how many points they cost you (Writing and Speaking count most). A mistake is marked <b>fixed</b> when it doesn't appear in your last two tests of that task.</p>
+  <div class="grid g4">
+    <div class="card stat"><div class="v" style="color:var(--bad)">${active.length}</div><div class="l">mistakes to fix</div></div>
+    <div class="card stat"><div class="v" style="color:var(--warn)">${active.filter(p => p.recurring).length}</div><div class="l">repeating (2+ tests)</div></div>
+    <div class="card stat"><div class="v" style="color:var(--good)">${fixed.length}</div><div class="l">fixed 🎉</div></div>
+    <div class="card stat"><div class="v">${s.attempts.length}</div><div class="l">tests analysed</div></div>
+  </div>
+  <div class="grid g2 mt">
+    <div class="card primary"><h3>✅ My never-again checklist</h3><p class="small muted">Read this before every practice session and before the real exam.</p>
+      <ol>${rules.map(r => `<li>${esc(r)}</li>`).join('')}</ol><button class="btn sm ghost" id="cpy">Copy checklist</button></div>
+    <div class="card"><h3>🎯 Drill my top mistakes</h3><p class="muted small">3 questions each of the tasks where your top mistakes happen, with your rules shown on screen.</p>
+      <p>${drillTypes.map(t => `<span class="chip">${TASKS[t].name}</span>`).join(' ')}</p>
+      <button class="btn big" id="drill" ${drillTypes.length ? '' : 'disabled'}>Start mistake drill</button></div>
+  </div>
+  <h2 class="mt2">Fix these, in this order</h2>
+  ${active.map((p, i) => patternCard(p, { i })).join('') || '<div class="card">Nothing active — great work!</div>'}
+  ${spell.length ? `<h2 class="mt2">My spelling list ✍️</h2><div class="card"><p class="muted small">Words you misspelled in dictation, Listening FIB and writing. Every one of these cost a point.</p>
+    <table class="t"><tr><th>Correct spelling</th><th>You wrote</th><th>Times</th></tr>${spell.slice(0, 25).map(w => `<tr><td><b>${esc(w.right)}</b></td><td class="pill-bad">${esc(w.wrongs.join(', '))}</td><td>${w.count}</td></tr>`).join('')}</table>
+    <a class="btn mt" href="#/trainers/spelling/mine">Train my words</a></div>` : ''}
+  ${fib.length ? `<h2 class="mt2">My fill-in-the-blank mistakes 📖</h2><div class="card"><p class="muted small">Click a sentence to reveal the right word. Say the full phrase out loud — that's how collocations stick.</p>
+    ${fib.slice(0, 20).map(f => `<details class="mt"><summary>${esc(f.ctx)} <span class="chip ${f.code === 'FIB_WORDFORM' ? 'warn' : 'bad'}">${f.code === 'FIB_WORDFORM' ? 'word form' : f.code === 'FIB_EMPTY' ? 'left empty' : 'meaning'}</span></summary>
+      <p>✅ <b>${esc(f.right)}</b>${f.wrong ? ` &nbsp; ❌ you chose <s>${esc(f.wrong)}</s>` : ''}</p></details>`).join('')}</div>` : ''}
+  ${fixed.length ? `<h2 class="mt2">Fixed 🎉</h2><div class="card">${fixed.map(p => `<div class="row" style="padding:6px 0;border-bottom:1px solid var(--line)"><span class="pill-ok">✓</span> ${esc(p.title)} <span class="spacer"></span><span class="small muted">rule: ${esc(p.rule)}</span></div>`).join('')}</div>` : ''}`;
+  $('#cpy').onclick = () => copy(rules.map((r, i) => `${i + 1}. ${r}`).join('\n'), 'Checklist copied');
+  $('#drill').onclick = () => startDrill(drillTypes);
 }
 
 // ---------------- RESULTS ----------------
@@ -184,66 +270,53 @@ function responseText(r) {
   }
   return '';
 }
-function promptOf(r) {
-  const it = r.item;
-  return it.prompt || it.title || it.q || (it.text && it.text.slice(0, 90) + '…') || '';
-}
+const promptOf = r => { const it = r.item; return it.prompt || it.title || it.q || (it.text && it.text.slice(0, 90) + '…') || ''; };
 
 export function results(id) {
   const a = store.getAttempt(id);
-  if (!a) { app().innerHTML = '<div class="card">Attempt not found. <a href="#/history">History</a></div>'; return; }
+  if (!a) { app().innerHTML = '<div class="card">Test not found. <a href="#/progress">See all tests</a></div>'; return; }
   const b = band({ L: 0, R: 0, W: 0, S: 0, ...a.skills });
   const audio = AUDIO[a.id] || [];
-  app().innerHTML = `<div class="row"><h1 style="margin:0">${esc(a.title)}</h1><span class="spacer"></span><span class="muted">${new Date(a.date).toLocaleString()}</span></div>
-  <p class="muted">${a.results.length} answers submitted${a.partial ? ' (finished early)' : ''}.</p>
-  <div class="row"><button class="btn big" id="eval">🔍 Evaluate</button><button class="btn ghost big" id="summ" ${a.evaluated ? '' : 'disabled'}>🧾 Summarise — what went wrong & how to fix it</button></div>
-  <div id="evalout"></div><div id="summout"></div>`;
+  app().innerHTML = `<div class="row"><h1 style="margin:0">${esc(a.title)}</h1><span class="spacer"></span><span class="muted small">${new Date(a.date).toLocaleString()}</span></div>
+  <p class="muted">✅ ${a.results.length} answers submitted${a.partial ? ' (finished early)' : ''}. Step 1: <b>Evaluate</b> to see your scores. Step 2: <b>Summarise</b> to see your mistake patterns and how to fix them.</p>
+  <div class="row"><button class="btn big" id="eval">1 · Evaluate</button><button class="btn accent big" id="summ" ${a.evaluated ? '' : 'disabled'}>2 · Summarise my mistakes</button></div>
+  <div id="summout"></div><div id="evalout"></div>`;
   const showEval = () => {
     a.evaluated = true; store.updateAttempt(a); bg().pulse();
     $('#summ').disabled = false;
     const touched = SK.filter(k => a.skills[k] != null);
-    const full = touched.length === 4;
     const byType = {};
     a.results.forEach(r => { byType[r.type] ??= { n: 0, raw: 0, max: 0, sum: 0 }; const t = byType[r.type]; t.n++; t.raw += r.raw; t.max += r.max; t.sum += r.ratio; });
     $('#evalout').innerHTML = `<div class="grid g2 mt reveal">
-      <div class="card"><h3>Estimated scores</h3>${skillBars(a.skills)}
-        ${full ? `<div class="row mt">${pointsBadge(b)}<span class="spacer"></span><span>Overall <b style="font-size:1.6rem;font-family:Outfit">${a.overall}</b></span></div>` : `<p class="small muted mt">This set touches ${touched.map(k => SKILLS[k]).join(', ')} only. Its scores feed your home-page meter.</p>`}
-        <p class="small muted">Objective tasks are marked exactly. Speaking & writing are estimated with PTE-style rubrics${a.results.some(r => r.estimated) ? ' (approximate)' : ''}.</p></div>
-      <div class="card"><h3>By task type</h3><table class="t"><tr><th>Task</th><th>Score</th><th></th></tr>
-        ${Object.entries(byType).map(([t, v]) => `<tr><td>${TASKS[t].name} <span class="muted small">×${v.n}</span></td><td>${v.raw}/${v.max}</td><td class="${v.sum / v.n >= .8 ? 'pill-ok' : v.sum / v.n >= .5 ? 'pill-mid' : 'pill-bad'}">${pct(v.sum / v.n)}</td></tr>`).join('')}</table></div></div>
-    <h2 class="mt2">Question by question</h2>
-    ${a.results.map((r, i) => {
-      return `<details class="card item-card ${cls(r.ratio)} mt reveal" style="animation-delay:${Math.min(i, 15) * 40}ms">
-      <summary class="row"><b>Q${i + 1}. ${TASKS[r.type].name}</b> ${chips(r.type)}<span class="muted small" style="max-width:420px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${esc(promptOf(r))}</span><span class="spacer"></span><b>${r.raw}/${r.max}</b> <span class="${cls(r.ratio) === 'good' ? 'pill-ok' : cls(r.ratio) === 'mid' ? 'pill-mid' : 'pill-bad'}">${pct(r.ratio)}</span></summary>
+      <div class="card"><h3>Your scores (estimate)</h3>${skillBars(a.skills)}
+        ${touched.length === 4 ? `<div class="row mt">${pointsBadge(b)}<span class="spacer"></span><span>Overall <b style="font-size:1.5rem;font-family:Outfit">${a.overall}</b></span></div>` : `<p class="small muted mt">This test covers ${touched.map(k => SKILLS[k]).join(', ')}. These scores update your home-page meter.</p>`}
+        <p class="small muted">Multiple choice, fill-in-the-blank and dictation are marked exactly. Speaking & writing are estimated with PTE-style rules.</p></div>
+      <div class="card"><h3>By question type</h3><table class="t"><tr><th>Task</th><th>Score</th><th></th></tr>
+        ${Object.entries(byType).map(([t, v]) => `<tr><td>${TASKS[t].name} <span class="muted small">×${v.n}</span></td><td>${v.raw}/${v.max}</td><td class="${pcls(v.sum / v.n)}">${pct(v.sum / v.n)}</td></tr>`).join('')}</table></div></div>
+    <h2 class="mt2">Question by question <span class="small muted">(click to open)</span></h2>
+    ${a.results.map((r, i) => `<details class="card item-card ${cls(r.ratio)} mt">
+      <summary class="row"><b>Q${i + 1}. ${TASKS[r.type].name}</b><span class="muted small" style="max-width:420px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${esc(promptOf(r))}</span><span class="spacer"></span><b>${r.raw}/${r.max}</b> <span class="${pcls(r.ratio)}">${pct(r.ratio)}</span></summary>
       <div class="grid g2 mt">
         <div><div class="small muted">Your answer</div><div class="answerbox">${esc(responseText(r))}</div>${audio[i] ? `<audio controls src="${audio[i]}" style="width:100%;margin-top:6px"></audio>` : ''}</div>
-        <div><div class="small muted">${TASKS[r.type].kind === 'speak' || TASKS[r.type].kind === 'write' ? 'Model / expected answer' : 'Correct answer'}</div><div class="answerbox">${esc(r.answer || '')}</div></div>
+        <div><div class="small muted">${['speak', 'write'].includes(TASKS[r.type].kind) ? 'Model answer' : 'Correct answer'}</div><div class="answerbox">${esc(r.answer || '')}</div></div>
       </div>
       ${Object.keys(r.traits || {}).length ? `<div class="traits mt">${Object.entries(r.traits).map(([k, v]) => `<span>${k}: <b>${v}</b></span>`).join('')}</div>` : ''}
-      ${r.issues?.length ? `<div class="mt"><b>What went wrong</b><ul class="issues">${r.issues.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '<p class="pill-ok mt">✓ Perfect — nothing to fix.</p>'}
-      <p class="small"><b>Trick:</b> ${esc(TIPS[r.type].tricks?.[0] || TIPS[r.type].strategy)}</p>
-      </details>`; }).join('')}`;
+      ${r.issues?.length ? `<div class="mt"><b>What went wrong</b><ul class="issues">${r.issues.map(x => `<li>${esc(issueText(x))}${x.code && PATTERNS[x.code] ? ` <span class="small muted">→ rule: ${esc(PATTERNS[x.code].rule)}</span>` : ''}</li>`).join('')}</ul></div>` : '<p class="pill-ok mt">✓ Perfect — nothing to fix.</p>'}
+      </details>`).join('')}`;
   };
   const showSumm = () => {
     const sum = summarise(a.results, a.skills);
     const gapLines = sum.gaps.filter(g => g.gap > 0);
-    $('#summout').innerHTML = `<div class="card mt2 reveal"><h2>🧾 Summary</h2>
-      ${gapLines.length ? `<p>To reach <b>Superior</b> from this attempt you need: ${gapLines.map(g => `<span class="chip ${g.k}">${g.name} +${g.gap}</span>`).join(' ')}</p>
-        <ul>${gapLines.map(g => `<li><b>${g.name}:</b> ${SKILL_ADVICE[g.k]}</li>`).join('')}</ul>` : '<p class="pill-ok">🎉 Every skill touched by this attempt is at Superior level. Keep it consistent!</p>'}
-    </div>
-    <h2 class="mt2">Fix these first (highest impact)</h2>
-    ${sum.types.slice(0, 6).map((t, i) => { const tip = TIPS[t.type]; return `<div class="card mt reveal" style="animation-delay:${i * 90}ms">
-      <div class="row"><h3 style="margin:0">${i + 1}. ${TASKS[t.type].name}</h3>${chips(t.type)}<span class="spacer"></span><span class="${t.avg >= .8 ? 'pill-ok' : t.avg >= .5 ? 'pill-mid' : 'pill-bad'}">${pct(t.avg)}</span></div>
-      <div class="grid g2 mt"><div>
-        <h4>❌ What went wrong</h4><ul class="issues">${t.top.length ? t.top.map(x => `<li>${esc(x.text)}${x.count > 1 ? ` <span class="muted">(×${x.count})</span>` : ''}</li>`).join('') : '<li>Nothing major — keep practising for consistency.</li>'}</ul>
-        <h4>📈 How to improve</h4><p>${esc(tip.strategy)}</p>
-        ${tip.learn?.length ? `<h4>📚 How to learn it</h4><ul>${tip.learn.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
-      </div><div>
-        <h4>🧠 Tricks / cheat codes</h4><ul>${tip.tricks.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
-        ${tip.template ? `<h4>📋 Template</h4><div class="template">${esc(tip.template)}</div><button class="btn sm ghost mt" data-copy="${t.type}">Copy template</button>` : ''}
-      </div></div>
-      <div class="row mt"><a class="btn sm" href="#/go/${t.type}/5">Practise ${TASKS[t.type].name} now ×5</a><a class="btn sm ghost" href="#/tricks/${t.type}">All tips</a></div></div>`; }).join('')}`;
-    document.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => { navigator.clipboard?.writeText(TIPS[b.dataset.copy].template); toast('Template copied'); });
+    const these = analyse([a]);
+    const others = store.load().attempts.filter(x => x.id !== a.id);
+    const history = Object.fromEntries(analyse(others).map(p => [p.code, p.attempts]));
+    const repeated = these.filter(p => history[p.code]);
+    $('#summout').innerHTML = `<div class="card mt reveal"><h2>Summary</h2>
+      ${gapLines.length ? `<p>To reach Superior from this test you need: ${gapLines.map(g => `<span class="chip ${g.k}">${g.name} +${g.gap}</span>`).join(' ')}</p>
+        <ul>${gapLines.map(g => `<li><b>${g.name}:</b> ${SKILL_ADVICE[g.k]}</li>`).join('')}</ul>` : '<p class="pill-ok">🎉 Every skill in this test is at Superior level. Keep it consistent!</p>'}
+      <p><b>${these.length}</b> mistake pattern${these.length === 1 ? '' : 's'} found${repeated.length ? `, <b style="color:var(--bad)">${repeated.length} of them repeated</b> from earlier tests — fix those first` : ''}.</p></div>
+    ${[...repeated, ...these.filter(p => !history[p.code])].slice(0, 8).map((p, i) => patternCard(p, { history, i, compact: true })).join('')}
+    <div class="card soft mt"><h3>Practise next</h3><div class="row">${sum.types.slice(0, 4).map(t => `<a class="btn sm ${t.avg < .5 ? '' : 'ghost'}" href="#/go/${t.type}/5">${TASKS[t.type].name} ×5 <span style="opacity:.8">(${pct(t.avg)})</span></a>`).join('')}<a class="btn sm accent" href="#/coach">Open My mistakes →</a></div></div>`;
     $('#summout').scrollIntoView({ behavior: 'smooth' });
   };
   $('#eval').onclick = () => { showEval(); $('#evalout').scrollIntoView({ behavior: 'smooth' }); };
@@ -253,51 +326,59 @@ export function results(id) {
 
 // ---------------- PLAN ----------------
 const PLAN = [
-  ['Diagnose', [['Quick Mock to find your baseline', '#/mock/start/1/quick'], ['Read the Essay template 3 times', '#/tricks/WE'], ['Write From Dictation ×10', '#/go/WFD/10']]],
-  ['Writing engine', [['Memorise essay template (trainer)', '#/trainers/template'], ['Write Essay ×1 (timed)', '#/go/WE/1'], ['WFD ×10', '#/go/WFD/10'], ['Spelling trainer 15 words', '#/trainers/spelling']]],
+  ['Diagnose', [['Quick mock to find your weak spots', '#/mock/start/1/quick'], ['Open "My mistakes" and read your top 3 rules', '#/coach'], ['Write From Dictation ×10', '#/go/WFD/10']]],
+  ['Writing engine', [['Memorise the essay template (trainer)', '#/trainers/template'], ['Write Essay ×1 (timed)', '#/go/WE/1'], ['WFD ×10', '#/go/WFD/10'], ['Spelling trainer — my words', '#/trainers/spelling/mine']]],
   ['Speaking fluency', [['Read Aloud ×5', '#/go/RA/5'], ['Repeat Sentence ×10', '#/go/RS/10'], ['Describe Image ×3 with template', '#/go/DI/3']]],
-  ['Reading-Writing link', [['Summarize Written Text ×3', '#/go/SWT/3'], ['R&W Fill in the Blanks ×10', '#/go/RWFIB/10'], ['Collocation trainer 20', '#/trainers/collocations'], ['WFD ×10', '#/go/WFD/10']]],
+  ['Reading ↔ Writing', [['Summarize Written Text ×3', '#/go/SWT/3'], ['R&W Fill in the Blanks ×10', '#/go/RWFIB/10'], ['Collocation trainer', '#/trainers/collocations'], ['WFD ×10', '#/go/WFD/10']]],
   ['Long speaking', [['Re-tell Lecture ×3', '#/go/RL/3'], ['Summarize Group Discussion ×2', '#/go/SGD/2'], ['Respond to a Situation ×3', '#/go/RTS/3'], ['Repeat Sentence ×10', '#/go/RS/10']]],
   ['Listening → Writing', [['Write Essay ×1', '#/go/WE/1'], ['Summarize Spoken Text ×2', '#/go/SST/2'], ['Listening FIB ×3', '#/go/LFIB/3'], ['WFD ×10', '#/go/WFD/10']]],
-  ['Full mock #1', [['Full Mock (2 hours)', '#/mock/start/2/full'], ['Evaluate → Summarise → fix the top 3', '#/history']]],
-  ['Writing-only test', [['Writing-only skill test', '#/skill/W'], ['Rewrite your weakest essay with the template', '#/go/WE/1']]],
-  ['Speaking-only test', [['Speaking-only skill test', '#/skill/S'], ['Shadow 10 minutes of news (outside the app)', '#/tricks/RA']]],
-  ['Weak-spot day', [['Weak-Spot Drill', '#/drill'], ['WFD ×10', '#/go/WFD/10'], ['Spelling trainer', '#/trainers/spelling']]],
+  ['Full mock #1', [['Full mock (2 hours)', '#/mock/start/2/full'], ['Evaluate → Summarise → drill top mistakes', '#/coach']]],
+  ['Writing-only test', [['Writing-only test', '#/skill/W'], ['Rewrite your weakest essay with the template', '#/go/WE/1']]],
+  ['Speaking-only test', [['Speaking-only test', '#/skill/S'], ['Shadow 10 minutes of news (outside the app)', '#/tricks/RA']]],
+  ['Mistake day', [['Mistake drill', '#/coach'], ['WFD ×10', '#/go/WFD/10'], ['Spelling trainer — my words', '#/trainers/spelling/mine']]],
   ['Essay sprint', [['Write Essay ×2 (different prompts)', '#/go/WE/2'], ['SWT ×3', '#/go/SWT/3']]],
   ['Speaking polish', [['Describe Image ×5', '#/go/DI/5'], ['Re-tell Lecture ×3', '#/go/RL/3'], ['Repeat Sentence ×10', '#/go/RS/10']]],
-  ['Full mock #2', [['Full Mock (2 hours)', '#/mock/start/3/full'], ['Summarise + fix', '#/history']]],
-  ['Taper & exam-day', [['Quick mock (light)', '#/mock/start/4/quick'], ['Review all templates', '#/tricks'], ['Read exam-day checklist', '#/tricks/day'], ['Sleep 8 hours', '#/plan']]],
+  ['Full mock #2', [['Full mock (2 hours)', '#/mock/start/3/full'], ['Summarise + fix', '#/coach']]],
+  ['Taper & exam day', [['Quick mock (light)', '#/mock/start/4/quick'], ['Read your never-again checklist', '#/coach'], ['Read the exam-day checklist', '#/tricks/day'], ['Sleep 8 hours', '#/plan']]],
 ];
 export function plan() {
   const s = store.load();
   const doneDay = d => PLAN[d][1].every((_, j) => s.plan[`${d}-${j}`]);
   const total = PLAN.reduce((a, p) => a + p[1].length, 0), done = Object.values(s.plan).filter(Boolean).length;
-  app().innerHTML = `<h1>2-Week Plan 📅</h1>
-  <p class="muted">Built around your gap: <b>Writing +14</b> and <b>Speaking +3</b>, while keeping Reading ≥70 and Listening ≥69. ~90 minutes a day. Book the real test only when mocks show W85+ and S88+ two or three times in a row.</p>
-  <div class="card"><div class="row"><b>${done}/${total} tasks done</b><span class="spacer"></span><button class="btn sm ghost" id="reset">Reset plan</button></div><div class="progressline mt"><div style="width:${done / total * 100}%"></div></div></div>
-  <div class="grid g2 mt">${PLAN.map(([title, tasks], d) => `<div class="card day ${doneDay(d) ? 'done' : ''}"><div class="num">D${d + 1}</div><div style="flex:1">
-    <h3>${title}</h3>${tasks.map(([t, h], j) => `<label class="check"><input type="checkbox" data-k="${d}-${j}" ${s.plan[`${d}-${j}`] ? 'checked' : ''}><span>${esc(t)} <a href="${h}" class="small">open →</a></span></label>`).join('')}</div></div>`).join('')}</div>`;
+  const today = PLAN.findIndex((_, d) => !doneDay(d));
+  app().innerHTML = `<h1>2-week study plan</h1>
+  <p class="muted">Built around your gap: <b>Writing +14</b> and <b>Speaking +3</b>, while keeping Reading ≥ 70 and Listening ≥ 69. About 90 minutes a day. Tick tasks as you go.</p>
+  <div class="card"><div class="row"><b>${done} of ${total} tasks done</b><span class="spacer"></span>${today >= 0 ? `<a class="btn sm" href="#day${today}">Go to today (Day ${today + 1})</a>` : ''}<button class="btn sm ghost" id="reset">Reset</button></div><div class="progressline mt"><div style="width:${done / total * 100}%"></div></div></div>
+  <div class="grid g2 mt">${PLAN.map(([title, tasks], d) => `<div class="card day ${doneDay(d) ? 'done' : ''}" id="day${d}" ${d === today ? 'style="border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)"' : ''}><div class="num">${doneDay(d) ? '✓' : 'D' + (d + 1)}</div><div style="flex:1">
+    <h3>${title}${d === today ? ' <span class="chip">today</span>' : ''}</h3>${tasks.map(([t, h], j) => `<label class="check"><input type="checkbox" data-k="${d}-${j}" ${s.plan[`${d}-${j}`] ? 'checked' : ''}><span>${esc(t)} <a href="${h}" class="small">open →</a></span></label>`).join('')}</div></div>`).join('')}</div>`;
   document.querySelectorAll('[data-k]').forEach(c => c.onchange = () => { s.plan[c.dataset.k] = c.checked; store.save(); plan(); });
   $('#reset').onclick = () => { if (confirm('Clear all plan checkboxes?')) { s.plan = {}; store.save(); plan(); } };
 }
 
-// ---------------- TRICKS ----------------
+// ---------------- TIPS ----------------
 export function tricks(focus) {
-  app().innerHTML = `<h1>Tricks, Templates &amp; Cheat Codes 🧠</h1>
-  <div class="card"><h3>Where your Writing & Speaking points really come from</h3>
-  <p>PTE scores are <b>integrated</b>: one task feeds several skills. For your gap, these move the needle most:</p>
-  <div class="grid g2"><div><b class="gradtext">Writing (need 85)</b><ol><li><b>Write From Dictation</b> — every correct word counts for Listening <i>and</i> Writing. Perfect spelling = fast points.</li><li><b>Write Essay</b> — template + 4 paragraphs + zero grammar/spelling errors.</li><li><b>Summarize Written Text</b> & <b>Summarize Spoken Text</b> — form rules first (1 sentence / 50–70 words).</li><li><b>R&amp;W Fill in the Blanks</b> & <b>Listening FIB</b> — collocations + exact spelling.</li></ol></div>
-  <div><b class="gradtext">Speaking (need 88)</b><ol><li><b>Read Aloud</b> & <b>Repeat Sentence</b> — fluency: start instantly, never stop, never self-correct.</li><li><b>Describe Image</b> & <b>Re-tell Lecture</b> — template + keywords, 35–38 seconds of continuous speech.</li><li><b>SGD / RTS</b> — cover every speaker / every point, polite tone.</li></ol></div></div>
-  <p class="small muted">Golden rule for 88+ speaking: oral fluency beats content. A smooth answer with a few missed words scores higher than a perfect answer with hesitations.</p></div>
+  app().innerHTML = `<h1>Tips, templates &amp; tricks</h1>
+  <div class="grid g2">
+    <div class="card"><h3 style="color:var(--W)">✍️ Writing 85 comes from…</h3><ol>
+      <li><b>Write From Dictation</b> — each correct word counts for Listening <i>and</i> Writing. Perfect spelling = fast points.</li>
+      <li><b>Write Essay</b> — template, 4 paragraphs, zero grammar/spelling errors.</li>
+      <li><b>SWT / SST</b> — form rules first (1 sentence / 50–70 words).</li>
+      <li><b>Fill in the Blanks</b> — collocations, word form, exact spelling.</li></ol></div>
+    <div class="card"><h3 style="color:var(--S)">🎙️ Speaking 88 comes from…</h3><ol>
+      <li><b>Read Aloud</b> & <b>Repeat Sentence</b> — start instantly, never stop, never self-correct.</li>
+      <li><b>Describe Image</b> & <b>Re-tell Lecture</b> — template + keywords, 35+ seconds non-stop.</li>
+      <li><b>Group Discussion / Situation</b> — cover every speaker / every point, polite tone.</li></ol>
+      <p class="small muted">Golden rule: smooth fluency beats perfect content.</p></div>
+  </div>
   <div class="card mt" id="tip-day"><h3>✅ Exam-day checklist</h3><ul>
     <li>Arrive 30 minutes early at Pearson Parramatta with your passport (name must match the booking exactly).</li>
-    <li>Test the mic in Personal Introduction: mic 2 fingers from mouth, slightly to the side (no breathing noise).</li>
-    <li>Ignore other candidates talking — start speaking at normal volume immediately after the tone.</li>
-    <li>Use the erasable noteboard for RL/SGD/SST keywords; ask for a new one between parts.</li>
-    <li>Time plan: Essay 20 min (17 write + 3 check), SWT ≤ 7 min, Reading ~30 min total (spend most on FIBs), Listening: save energy for WFD at the very end.</li>
-    <li>Don't panic about one bad item — each item is a small part of the total.</li>
-    <li>Results usually arrive within 48 hours. Superior must be in ONE sitting (no combining, no PTE one-skill retake).</li></ul></div>
-  <div class="row mt"><input id="tq" class="field" placeholder="Search tips… (e.g. essay, fluency, spelling)" style="flex:1"></div>
+    <li>Test the mic in Personal Introduction: mic 2 fingers from your mouth, slightly to the side.</li>
+    <li>Ignore other candidates — start speaking at normal volume right after the tone.</li>
+    <li>Use the erasable noteboard for keywords in Re-tell Lecture, Group Discussion and SST.</li>
+    <li>Timing: essay 20 min (17 write + 3 check), SWT ≤ 7 min, Reading ~30 min (most on blanks), save energy for dictation at the very end.</li>
+    <li>Read your never-again checklist (My mistakes page) the night before.</li>
+    <li>Superior must be in ONE sitting — no combining tests, no PTE one-skill retake.</li></ul></div>
+  <div class="row mt"><input id="tq" class="field" placeholder="Search tips (e.g. essay, fluency, spelling)" style="flex:1"></div>
   <div id="tiplist"></div>`;
   const render = q => {
     $('#tiplist').innerHTML = ORDER.concat('PI').filter(t => !q || (TASKS[t].name + JSON.stringify(TIPS[t])).toLowerCase().includes(q)).map(t => {
@@ -307,7 +388,7 @@ export function tricks(focus) {
       ${tip.template ? `<div class="template">${esc(tip.template)}</div><button class="btn sm ghost mt" data-copy="${t}">Copy template</button>` : ''}
       ${tip.learn?.length ? `<p class="small muted mt">📚 ${tip.learn.map(esc).join(' · ')}</p>` : ''}</div>`;
     }).join('');
-    document.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => { navigator.clipboard?.writeText(TIPS[b.dataset.copy].template); toast('Template copied'); });
+    document.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => copy(TIPS[b.dataset.copy].template, 'Template copied'));
   };
   render('');
   $('#tq').oninput = e => render(e.target.value.toLowerCase().trim());
@@ -315,22 +396,28 @@ export function tricks(focus) {
 }
 
 // ---------------- TRAINERS ----------------
-export function trainers(which) {
-  app().innerHTML = `<h1>Trainers 🔤</h1>
-  <div class="row"><a class="btn ${which === 'spelling' || !which ? '' : 'ghost'}" href="#/trainers/spelling">Spelling (for WFD/LFIB)</a><a class="btn ${which === 'collocations' ? '' : 'ghost'}" href="#/trainers/collocations">Collocations (for RWFIB)</a><a class="btn ${which === 'template' ? '' : 'ghost'}" href="#/trainers/template">Template memoriser</a></div>
+export function trainers(which = 'spelling', mode) {
+  const mine = personalSpelling(store.load().attempts).map(w => w.right);
+  app().innerHTML = `<h1>Trainers</h1>
+  <div class="tabs"><button data-t="spelling" class="${which === 'spelling' ? 'on' : ''}">🔤 Spelling</button><button data-t="collocations" class="${which === 'collocations' ? 'on' : ''}">🔗 Collocations</button><button data-t="template" class="${which === 'template' ? 'on' : ''}">📋 Template memoriser</button></div>
   <div id="tr" class="mt"></div>`;
+  document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => location.hash = '#/trainers/' + b.dataset.t);
   const box = $('#tr');
-  if (!which || which === 'spelling') {
-    const r = rng(Date.now()); const list = shuffle(SPELLING_DRILL, r).slice(0, 15); let i = 0, ok = 0;
+  if (which === 'spelling') {
+    const r = rng(Date.now());
+    const useMine = mode === 'mine' && mine.length;
+    const list = (useMine ? [...shuffle(mine, r), ...shuffle(SPELLING_DRILL, r)] : shuffle(SPELLING_DRILL, r)).slice(0, 15);
+    let i = 0, ok = 0; const wrong = [];
+    box.insertAdjacentHTML('beforebegin', `<p class="muted">${useMine ? `Starting with <b>your own misspelled words</b> (${mine.length}).` : `Academic words often misspelled in dictation.${mine.length ? ` <a href="#/trainers/spelling/mine">Train my ${mine.length} words instead →</a>` : ''}`}</p>`);
     const step = () => {
-      if (i >= list.length) { box.innerHTML = `<div class="card reveal"><h2>${ok}/${list.length} correct</h2><a class="btn" href="#/trainers/spelling" onclick="setTimeout(()=>location.reload(),10)">Again</a></div>`; return; }
-      box.innerHTML = `<div class="card reveal"><p class="muted">Word ${i + 1} of ${list.length} · score ${ok}</p><button class="btn" id="say">🔊 Play word</button>
-        <input id="sp" class="field mt" style="width:100%" autocomplete="off" spellcheck="false" placeholder="Type the word and press Enter"><div id="fb" class="mt"></div></div>`;
+      if (i >= list.length) { box.innerHTML = `<div class="card reveal"><h2>${ok}/${list.length} correct</h2>${wrong.length ? `<p>Write these 3 times each: <b>${wrong.join(', ')}</b></p>` : ''}<button class="btn" id="again">Go again</button></div>`; $('#again').onclick = () => trainers('spelling', mode); return; }
+      box.innerHTML = `<div class="card reveal" style="max-width:560px"><p class="muted">Word ${i + 1} of ${list.length} · score ${ok}</p><button class="btn" id="say">🔊 Play word</button>
+        <input id="sp" class="field mt" style="width:100%" autocomplete="off" spellcheck="false" placeholder="Type the word, press Enter"><div id="fb" class="mt"></div></div>`;
       const say = () => speak(list[i], { rate: 0.85 }); say(); $('#say').onclick = say;
       const inp = $('#sp'); inp.focus();
       inp.onkeydown = e => { if (e.key !== 'Enter') return;
         const good = inp.value.trim().toLowerCase() === list[i];
-        if (good) ok++;
+        if (good) ok++; else wrong.push(list[i]);
         $('#fb').innerHTML = good ? '<span class="pill-ok">✓ Correct</span>' : `<span class="pill-bad">✗ ${esc(inp.value)}</span> → <b>${list[i]}</b>`;
         inp.disabled = true; i++; setTimeout(step, good ? 700 : 1800); };
     };
@@ -338,66 +425,59 @@ export function trainers(which) {
   } else if (which === 'collocations') {
     const r = rng(Date.now()); const list = shuffle(COLLOCATIONS, r).slice(0, 20); let i = 0, ok = 0;
     const step = () => {
-      if (i >= list.length) { box.innerHTML = `<div class="card reveal"><h2>${ok}/${list.length} correct</h2><p class="muted">Collocations are the #1 trick for Reading & Writing FIB.</p><a class="btn" href="#/trainers/collocations" onclick="setTimeout(()=>location.reload(),10)">Again</a></div>`; return; }
+      if (i >= list.length) { box.innerHTML = `<div class="card reveal"><h2>${ok}/${list.length} correct</h2><p class="muted">Collocations are the #1 trick for Reading & Writing Fill in the Blanks.</p><button class="btn" id="again">Go again</button></div>`; $('#again').onclick = () => trainers('collocations'); return; }
       const [a, b] = list[i];
       const opts = shuffle([b, ...shuffle(COLLOCATIONS.filter(c => c[1] !== b), r).slice(0, 3).map(c => c[1])], r);
-      box.innerHTML = `<div class="card reveal"><p class="muted">${i + 1}/${list.length} · score ${ok}</p><h2>${esc(a)} ______</h2><div class="grid g2 mt">${opts.map(o => `<button class="btn ghost" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div></div>`;
+      box.innerHTML = `<div class="card reveal" style="max-width:640px"><p class="muted">${i + 1}/${list.length} · score ${ok}</p><h2>${esc(a)} ______</h2><div class="grid g2 mt">${opts.map(o => `<button class="btn ghost" data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div></div>`;
       box.querySelectorAll('[data-o]').forEach(btn => btn.onclick = () => {
         const good = btn.dataset.o === b; if (good) ok++;
-        btn.style.background = good ? 'rgba(52,211,153,.4)' : 'rgba(251,113,133,.4)';
-        if (!good) box.querySelector(`[data-o="${CSS.escape(b)}"]`).style.background = 'rgba(52,211,153,.4)';
+        btn.style.background = good ? 'var(--good-soft)' : 'var(--bad-soft)';
+        if (!good) box.querySelector(`[data-o="${CSS.escape(b)}"]`).style.background = 'var(--good-soft)';
         i++; setTimeout(step, good ? 600 : 1400);
       });
     };
     step();
   } else {
     const types = Object.keys(TIPS).filter(t => TIPS[t].template);
-    box.innerHTML = `<div class="card"><p class="muted">Type the template from memory. The match score shows how well you know it — aim for 90%+ before your exam.</p>
-      <select id="tt" class="field">${types.map(t => `<option value="${t}">${TASKS[t].name}</option>`).join('')}</select>
-      <button class="btn sm ghost" id="peek">Peek (5s)</button>
+    box.innerHTML = `<div class="card"><p class="muted">Type the template from memory. Aim for 90%+ before your exam — then your brain is free to think about content.</p>
+      <div class="row"><select id="tt" class="field">${types.map(t => `<option value="${t}" ${t === 'WE' ? 'selected' : ''}>${TASKS[t].name}</option>`).join('')}</select><button class="btn sm ghost" id="peek">Peek for 5 s</button></div>
       <textarea id="tw" class="field mt" style="width:100%;min-height:220px"></textarea>
       <div class="row mt"><button class="btn" id="chk">Check</button><span id="tres"></span></div><div id="tshow" class="template mt" style="display:none"></div></div>`;
     $('#peek').onclick = () => { const s = $('#tshow'); s.textContent = TIPS[$('#tt').value].template; s.style.display = 'block'; setTimeout(() => s.style.display = 'none', 5000); };
     $('#chk').onclick = () => {
       const ref = words(TIPS[$('#tt').value].template.replace(/\[[^\]]*\]/g, ' ')), got = words($('#tw').value.replace(/\[[^\]]*\]/g, ' '));
       const m = ref.length ? lcsLen(ref, got) / ref.length : 0;
-      $('#tres').innerHTML = `<b class="${m >= .9 ? 'pill-ok' : m >= .6 ? 'pill-mid' : 'pill-bad'}">${pct(m)} match</b>`;
+      $('#tres').innerHTML = `<b class="${pcls(m)}">${pct(m)} match</b>`;
       const s = $('#tshow'); s.textContent = TIPS[$('#tt').value].template; s.style.display = 'block';
     };
   }
 }
 
-// ---------------- HISTORY ----------------
-export function history() {
+// ---------------- PROGRESS (history + points calculator + baseline) ----------------
+export function progress() {
   const s = store.load(); const atts = s.attempts;
   const pts = [...atts].reverse().slice(-25);
   const W = 760, H = 260, x = i => 40 + i * (W - 60) / Math.max(1, pts.length - 1), y = v => H - 30 - (v - 10) / 80 * (H - 50);
-  const line = k => { const p = pts.map((a, i) => a.skills[k] != null ? `${x(i)},${y(a.skills[k])}` : null).filter(Boolean); return p.length ? `<polyline fill="none" stroke="${COLOR[k]}" stroke-width="3" points="${p.join(' ')}"/>${p.map(q => `<circle cx="${q.split(',')[0]}" cy="${q.split(',')[1]}" r="4" fill="${COLOR[k]}"/>`).join('')}` : ''; };
-  app().innerHTML = `<h1>History 📈</h1>
-  ${atts.length ? `<div class="card"><div class="row">${SK.map(k => `<span class="chip ${k}">${SKILLS[k]} (target ${SUP[k]})</span>`).join(' ')}</div>
+  const line = k => { const p = pts.map((a, i) => a.skills[k] != null ? [x(i), y(a.skills[k])] : null).filter(Boolean); return p.length ? `<polyline fill="none" stroke="${COLOR[k]}" stroke-width="2.5" points="${p.map(q => q.join(',')).join(' ')}"/>${p.map(q => `<circle cx="${q[0]}" cy="${q[1]}" r="4" fill="${COLOR[k]}"/>`).join('')}` : ''; };
+  app().innerHTML = `<h1>Progress</h1>
+  ${atts.length ? `<div class="card"><div class="row">${SK.map(k => `<span class="chip ${k}">${SKILLS[k]} — dashed line = target ${SUP[k]}</span>`).join(' ')}</div>
     <svg viewBox="0 0 ${W} ${H}" style="width:100%;margin-top:10px">
-      ${[10, 30, 50, 70, 90].map(v => `<line x1="40" x2="${W - 20}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(255,255,255,.08)"/><text x="30" y="${y(v) + 4}" fill="#9aa3c7" font-size="11" text-anchor="end">${v}</text>`).join('')}
-      ${SK.map(k => `<line x1="40" x2="${W - 20}" y1="${y(SUP[k])}" y2="${y(SUP[k])}" stroke="${COLOR[k]}" stroke-dasharray="5 5" opacity=".45"/>`).join('')}
+      ${[10, 30, 50, 70, 90].map(v => `<line x1="40" x2="${W - 20}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="30" y="${y(v) + 4}" fill="var(--muted)" font-size="11" text-anchor="end">${v}</text>`).join('')}
+      ${SK.map(k => `<line x1="40" x2="${W - 20}" y1="${y(SUP[k])}" y2="${y(SUP[k])}" stroke="${COLOR[k]}" stroke-dasharray="5 5" opacity=".5"/>`).join('')}
       ${SK.map(line).join('')}</svg></div>
-  <div class="card mt"><table class="t"><tr><th>Date</th><th>Attempt</th><th>L</th><th>R</th><th>W</th><th>S</th><th>Overall</th></tr>
+  <div class="card mt"><table class="t"><tr><th>Date</th><th>Test</th><th>L</th><th>R</th><th>W</th><th>S</th><th>Overall</th></tr>
     ${atts.map(a => `<tr><td class="small">${new Date(a.date).toLocaleDateString()}</td><td><a href="#/results/${a.id}">${esc(a.title)}</a></td>${SK.map(k => `<td class="${a.skills[k] == null ? 'muted' : a.skills[k] >= SUP[k] ? 'pill-ok' : ''}">${a.skills[k] ?? '–'}</td>`).join('')}<td><b>${a.overall}</b></td></tr>`).join('')}</table>
-    <button class="btn sm ghost mt" id="clr">Clear history</button></div>` : '<div class="card">No attempts yet. <a href="#/mock">Take a mock</a> or <a href="#/practice">practise a task</a>.</div>'}`;
-  $('#clr') && ($('#clr').onclick = () => { if (confirm('Delete all history?')) { store.clearHistory(); history(); } });
-}
-
-// ---------------- POINTS CALCULATOR ----------------
-export function calculator() {
-  const s = store.load();
-  app().innerHTML = `<h1>English points calculator 🇦🇺</h1>
-  <p class="muted">For PTE Academic tests taken on or after 7 August 2025 (Home Affairs, LIN 25/016). All four scores must be from one sitting.</p>
-  <div class="card"><div class="row">${SK.map(k => `<label>${SKILLS[k]} <input class="field" type="number" min="10" max="90" data-k="${k}" value="${s.baseline[k]}" style="width:80px"></label>`).join('')}</div><div id="cres" class="mt"></div></div>
-  <div class="card mt"><table class="t"><tr><th>Level</th><th>Points</th><th>Listening</th><th>Reading</th><th>Writing</th><th>Speaking</th></tr>
-  ${['superior', 'proficient', 'competent'].map(l => { const t = TARGETS[l]; return `<tr><td>${t.name}</td><td>${t.points}</td>${SK.map(k => `<td>${t[k]}</td>`).join('')}</tr>`; }).join('')}</table>
-  <p class="small muted">Tests on/before 6 Aug 2025 used flat 50/65/79 thresholds. Always confirm current rules on immi.homeaffairs.gov.au or with a registered migration agent.</p></div>`;
-  const calc = () => {
-    const v = {}; document.querySelectorAll('[data-k]').forEach(i => v[i.dataset.k] = +i.value || 0);
-    const b = band(v);
-    $('#cres').innerHTML = `${pointsBadge(b)}<div class="mt">${skillBars(v)}</div>`;
-  };
-  document.querySelectorAll('[data-k]').forEach(i => i.oninput = calc); calc();
+    <button class="btn sm ghost mt" id="clr">Clear all history</button></div>` : `<div class="card empty"><div class="ico">📈</div><h3>No tests yet</h3><p class="muted">Your scores will appear here after your first test.</p><a class="btn" href="#/mock">Take a mock</a></div>`}
+  <h2 class="mt2">Points calculator</h2>
+  <div class="card"><p class="muted small">Type any four PTE scores (from one sitting) to see the points band. Tests taken on or after 7 Aug 2025.</p>
+    <div class="row">${SK.map(k => `<label>${SKILLS[k]} <input class="field" type="number" min="10" max="90" data-c="${k}" value="${s.baseline[k]}" style="width:80px"></label>`).join('')}</div><div id="cres" class="mt"></div>
+    <table class="t mt"><tr><th>Level</th><th>Points</th><th>L</th><th>R</th><th>W</th><th>S</th></tr>
+    ${['superior', 'proficient', 'competent'].map(l => { const t = TARGETS[l]; return `<tr><td>${t.name}</td><td>${t.points}</td>${SK.map(k => `<td>${t[k]}</td>`).join('')}</tr>`; }).join('')}</table>
+    <p class="small muted">Always confirm current rules on immi.homeaffairs.gov.au or with a registered migration agent.</p></div>
+  <h2 class="mt2">My real PTE score</h2>
+  <div class="card"><p class="muted small">The home meter starts from this. Update it after each real test.</p><div class="row">${SK.map(k => `<label>${SKILLS[k]} <input class="field" style="width:80px" type="number" min="10" max="90" data-k="${k}" value="${s.baseline[k]}"></label>`).join('')}<button class="btn sm" id="savebase">Save</button></div></div>`;
+  const calc = () => { const v = {}; document.querySelectorAll('[data-c]').forEach(i => v[i.dataset.c] = +i.value || 0); $('#cres').innerHTML = `${pointsBadge(band(v))}<div class="mt">${skillBars(v)}</div>`; };
+  document.querySelectorAll('[data-c]').forEach(i => i.oninput = calc); calc();
+  $('#savebase').onclick = () => { document.querySelectorAll('[data-k]').forEach(i => s.baseline[i.dataset.k] = Math.max(10, Math.min(90, +i.value || 10))); store.save(); toast('Saved'); };
+  $('#clr') && ($('#clr').onclick = () => { if (confirm('Delete all test history and mistake records?')) { store.clearHistory(); progress(); } });
 }

@@ -34,7 +34,7 @@ const INSTR = {
   WFD: 'You will hear a sentence. Type the sentence in the box below exactly as you hear it. Write as much of the sentence as you can. You will hear the sentence only once.',
 };
 
-export function runExam({ title, mode = 'practice', sections, onFinish, onQuit }) {
+export function runExam({ title, mode = 'practice', sections, onFinish, hint }) {
   const strict = mode === 'mock';
   document.body.classList.add('exam');
   window.scrollTo(0, 0);
@@ -131,7 +131,8 @@ export function runExam({ title, mode = 'practice', sections, onFinish, onQuit }
     app.querySelector('#pcount').textContent = TASKS[f.type].unscored ? 'Not scored' : `${num} of ${scored}`;
     if (strict && !sectionEnd && SECTION_TIME[f.section] && !(f.section === 'L' && f.type === 'SST')) sectionEnd = Date.now() + SECTION_TIME[f.section] * 1000;
     if (f.section === 'SW') sectionEnd = null;
-    body.innerHTML = `<div class="instr">${INSTR[f.type]}</div><div id="task"></div>`;
+    const coach = !strict && hint ? hint(f.type) : '';
+    body.innerHTML = `${coach}<div class="instr">${INSTR[f.type]}</div><div id="task"></div>`;
     ctx = { dead: false, strict, type: f.type, item: f.item, el: body.querySelector('#task'), setClock, sectionClockOnly, next: advance };
     sectionClockOnly();
     (RENDER[f.type] || renderSpeak)(ctx);

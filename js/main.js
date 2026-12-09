@@ -1,16 +1,27 @@
 // Hash router + boot.
 import * as V from './views.js';
-import { initBackground } from './bg3d.js';
+import { initBackground, bg } from './bg3d.js';
 import { TASKS } from './tasks.js';
 
-initBackground(document.getElementById('bg3d'));
+// Theme (light by default, remembered per device)
+const themeBtn = document.getElementById('theme');
+const setTheme = dark => {
+  document.body.classList.toggle('dark', dark);
+  themeBtn.textContent = dark ? '☀️' : '🌙';
+  try { localStorage.setItem('pte-theme', dark ? 'dark' : 'light'); } catch {}
+  bg().setTheme?.();
+};
+setTheme((() => { try { return localStorage.getItem('pte-theme') === 'dark'; } catch { return false; } })());
+themeBtn.onclick = () => setTheme(!document.body.classList.contains('dark'));
+initBackground(document.getElementById('bg3d')).then(() => bg().setTheme?.());
 
 function route() {
   if (window.__exam) { window.__exam.abort(); window.__exam = null; }
   document.body.classList.remove('navopen', 'exam');
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   const [page, a, b, c] = parts;
-  document.querySelectorAll('.links a').forEach(l => l.classList.toggle('active', l.getAttribute('href') === '#/' + (page || '')));
+  const navKey = { drill: 'coach', history: 'progress', calculator: 'progress', results: 'progress', go: 'practice', skill: 'mock' }[page] || page || '';
+  document.querySelectorAll('.links a').forEach(l => l.classList.toggle('active', l.getAttribute('href') === '#/' + navKey));
   document.body.classList.toggle('dim', !!page);
   window.scrollTo(0, 0);
   try {
@@ -20,13 +31,12 @@ function route() {
       case 'practice': return V.practice();
       case 'go': return TASKS[a] ? V.startPractice(a, Math.min(20, Math.max(1, +b || 3))) : V.practice();
       case 'skill': return ['L', 'R', 'W', 'S'].includes(a) ? V.startSkill(a) : V.mocks();
-      case 'drill': return V.drill();
+      case 'coach': case 'drill': return V.coach();
       case 'results': return V.results(a);
       case 'plan': return V.plan();
       case 'tricks': return V.tricks(a);
-      case 'trainers': return V.trainers(a);
-      case 'history': return V.history();
-      case 'calculator': return V.calculator();
+      case 'trainers': return V.trainers(a || 'spelling', b);
+      case 'progress': case 'history': case 'calculator': return V.progress();
       default: return V.home();
     }
   } catch (e) {
