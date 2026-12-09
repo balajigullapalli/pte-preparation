@@ -33,9 +33,9 @@ function route() {
       case undefined: return V.home();
       case 'mock': return a === 'start' ? V.startMock(Math.max(1, +b || 1), c === 'quick' ? 'quick' : 'full') : V.mocks();
       case 'practice': return V.practice();
-      case 'go': return TASKS[a] ? V.startPractice(a, Math.min(20, Math.max(1, +b || 3))) : V.practice();
+      case 'go': return TASKS[a] ? V.startPractice(a, 1) : V.practice();
       case 'skill': if (!['L', 'R', 'W', 'S'].includes(a)) return V.mocks();
-        return b === 'all' ? V.startSkill(a) : TASKS[b] ? V.startSkillTask(a, b) : V.skillPage(a);
+        return TASKS[b] ? V.startSkillTask(a, b) : V.skillPage(a);
       case 'coach': case 'drill': return V.coach();
       case 'results': return V.results(a);
       case 'plan': return V.plan();

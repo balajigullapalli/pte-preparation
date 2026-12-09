@@ -11,8 +11,8 @@ Live site (after GitHub Pages is on): **https://balajigullapalli.github.io/pte-p
 |---|---|
 | **Home** | Interactive 3D page and the **Superior Meter**. It has 4 gauges with target markers, a % progress bar to Superior, and your predicted points band. The meter updates after every attempt. |
 | **Mock Tests** | Unlimited mocks: Mock #N is always the same seeded test. **Full** mocks take about 2 hours and follow the real order and timings. **Quick** mocks take about 45 minutes. Audio plays once and each part has its own section clock. |
-| **One-skill tests** | Pick ONE task (e.g. just the essay) and submit it on its own, or take the full set for that skill. Submit is available on every question; Next disappears on the last one. |
-| **Practice** | Any of the 22 question types, ×1/3/5/10. Practice mode lets you replay audio and skip prep time. |
+| **One-skill tests** | Pick ONE task (e.g. just the essay): one question, Submit, Evaluate — results for that question only. "Next question" on the results page gives another. |
+| **Practice** | Any of the 22 question types, one question at a time with tips on screen. |
 | **Evaluate** | Score for each question, each skill and overall, plus the points band. Shows your answer next to the correct or model answer, trait scores, and what went wrong. |
 | **Summarise** | What went wrong, how to improve, tricks and cheat codes, templates and how to learn. Ranked by impact on your gap skills. |
 | **My mistakes (coach)** | Spots **repeating mistake patterns** across all tests (50+ patterns: WFD plurals, small words, SWT form, essay structure, word-form errors in blanks, slow speech, pauses…). For each one: why it costs points, step-by-step fix, a **never-again rule**, and a one-click drill. Also builds a personal spelling list and fill-in-the-blank review list, and marks a mistake **fixed** once it stops appearing. |

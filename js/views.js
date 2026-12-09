@@ -63,8 +63,22 @@ function hint(type) {
     : `<b>Tip:</b> ${esc(tip.tricks[0])}`}
     <details><summary>More tips for ${TASKS[type].name}</summary><ul>${tip.tricks.map(t => `<li>${esc(t)}</li>`).join('')}</ul>${tip.template ? `<div style="white-space:pre-wrap;background:#fff;border:1px dashed #ccc;padding:8px;border-radius:4px">${esc(tip.template)}</div>` : ''}</details></div>`;
 }
+function answered(type, r = {}) {
+  switch (TASKS[type].kind) {
+    case 'speak': return !!(r.transcript || '').trim();
+    case 'write': case 'type': return !!(r.text || '').trim();
+    case 'dropdown': case 'drag': case 'typeblanks': return (r.answers || []).some(a => (a || '').trim());
+    case 'mcs': return r.selected != null;
+    case 'mcm': return (r.selected || []).length > 0;
+    case 'order': return (r.order || []).length > 0;
+    case 'hiw': return (r.clicked || []).length > 0;
+  }
+  return false;
+}
 function start({ title, mode, sections, meta = {} }) {
-  runExam({ title, mode, sections, hint: mode === 'practice' ? hint : null, onFinish: (out, partial) => {
+  runExam({ title, mode, sections, hint: mode === 'practice' ? hint : null, onFinish: (all, partial) => {
+    const out = meta.kind === 'mock' ? all : all.filter(o => answered(o.type, o.response));
+    if (!out.length) { toast('Nothing was answered, so there is nothing to evaluate.'); location.hash = meta.back || '#/'; return; }
     const results = out.map(o => ({ type: o.type, item: o.item, response: o.response, ...score(o.type, o.item, o.response) }));
     const skills = skillScores(results);
     const att = { id: 'a' + Date.now().toString(36), date: new Date().toISOString(), title, mode, partial, ...meta,
@@ -74,10 +88,11 @@ function start({ title, mode, sections, meta = {} }) {
     location.hash = '#/results/' + att.id;
   } });
 }
-export const startPractice = (type, n) => start({ title: `${TASKS[type].name} ×${n}`, mode: 'practice', sections: [{ key: TASKS[type].section, items: buildItems(type, n, Date.now()) }], meta: { kind: 'practice', types: [type] } });
+export const startPractice = (type, n) => start({ title: TASKS[type].name, mode: 'practice', sections: [{ key: TASKS[type].section, items: buildItems(type, n, Date.now()) }], meta: { kind: 'practice', types: [type], back: '#/practice' } });
 export const startMock = (n, length) => start({ title: `Mock Test #${n} (${length === 'quick' ? 'Quick' : 'Full'})`, mode: 'mock', sections: buildMock(n, length), meta: { kind: 'mock', mockNo: n, length } });
 export const startSkill = k => start({ title: `${SKILLS[k]} test`, mode: 'mock', sections: buildSkillTest(k, Date.now()), meta: { kind: 'skill', skill: k } });
-export const startDrill = types => start({ title: 'Mistake drill: ' + types.map(t => TASKS[t].name).join(', '), mode: 'practice', sections: buildDrill(types, Date.now()), meta: { kind: 'drill', types } });
+export const startDrill = types => { const t = types[Math.floor(Math.random() * types.length)];
+  start({ title: 'Mistake drill — ' + TASKS[t].name, mode: 'practice', sections: [{ key: 'XD', label: 'Mistake drill', items: buildItems(t, 1, Date.now()) }], meta: { kind: 'drill', types, back: '#/coach' } }); };
 
 // ---------------- ROADMAP (the guide) ----------------
 function roadmap() {
@@ -171,17 +186,16 @@ export function skillPage(k) {
   const total = Object.values(plan).reduce((a, b) => a + b, 0);
   const st = store.typeStats();
   app().innerHTML = `<div class="sec-head"><span class="eyebrow" style="color:${COLOR[k]}">${SKILLS[k]} · target ${SUP[k]}</span><h1>${SKILL_TEST_NAMES[k]}</h1></div>
-  <p class="lead muted">Choose <b>one task</b> and submit it on its own — or take the full set of ${total} questions. Either way you finish with <b>Submit</b>, then <b>Evaluate</b>.</p>
+  <p class="lead muted">Choose <b>one task</b>. You get one question, click <b>Submit</b>, then <b>Evaluate</b> — results for that question only. Want another? Click “Next question” on the results page.</p>
   <div class="grid g2 mt">${types.map(t => `<a class="card action" href="#/skill/${k}/${t}">
       <div class="row"><div class="ico" style="color:${COLOR[k]}">${icon(TASK_ICON[t])}</div><span class="spacer"></span>${st[t] ? `<span class="chip ${st[t].avg >= .8 ? 'good' : st[t].avg >= .5 ? 'warn' : 'bad'}">your avg ${pct(st[t].avg)}</span>` : ''}</div>
       <h3>${TASKS[t].name}</h3><p class="muted small" style="margin:0">${esc(TIPS[t].strategy)}</p>
       <div class="row small muted mt"><span>1 question</span><span>·</span><span>${taskTime(t)}</span></div>
       <span class="go">Start this task <span class="arrow">→</span></span></a>`).join('')}</div>
-  <div class="card soft mt row"><div><b>Full ${SKILLS[k].toLowerCase()} set</b><div class="small muted">${types.map(t => `${TASKS[t].name} ×${plan[t]}`).join(' · ')}</div></div><span class="spacer"></span>
-    <a class="btn" href="#/skill/${k}/all">Take all ${total} <span class="arrow">→</span></a></div>`;
+  `;
 }
 export const startSkillTask = (k, t) => start({ title: `${TASKS[t].name} — ${SKILL_TEST_NAMES[k]}`, mode: 'mock',
-  sections: [{ key: 'X' + k, label: SKILL_TEST_NAMES[k], items: buildItems(t, 1, Date.now()) }], meta: { kind: 'skill', skill: k, types: [t] } });
+  sections: [{ key: 'X' + k, label: SKILL_TEST_NAMES[k], items: buildItems(t, 1, Date.now()) }], meta: { kind: 'skill', skill: k, types: [t], back: '#/skill/' + k } });
 
 // ---------------- MOCKS ----------------
 export function mocks() {
@@ -216,7 +230,7 @@ export function practice(filter = 'all') {
   const st = store.typeStats();
   const rec = new Set(analyse(store.load().attempts).filter(p => !p.fixed).slice(0, 6).flatMap(p => p.types));
   app().innerHTML = `<h1>Practice one question type</h1>
-  <p class="muted">Pick a task, slide to choose how many questions, and start. Practice mode shows tips and your own mistake reminders on screen, lets you replay audio and skip prep time.</p>
+  <p class="muted">Pick a task and do one question at a time: Submit → Evaluate → Next question. Practice mode shows tips and your own mistake reminders on screen, lets you replay audio and skip prep time.</p>
   <div class="seg" id="filt">${[['all', 'All'], ['W', 'Writing'], ['S', 'Speaking'], ['R', 'Reading'], ['L', 'Listening']].map(([k, l]) => `<button data-v="${k}" class="${filter === k ? 'on' : ''}">${l}</button>`).join('')}</div>
   <div id="plist"></div>`;
   const render = f => {
@@ -225,13 +239,8 @@ export function practice(filter = 'all') {
       <div class="card reveal"><div class="row"><b>${TASKS[t].name}</b><span class="spacer"></span>${rec.has(t) ? '<span class="chip bad">fix this</span>' : ''}</div>
         <div style="margin:6px 0">${chips(t)} ${st[t] ? `<span class="chip ${st[t].avg >= .8 ? 'good' : st[t].avg >= .5 ? 'warn' : 'bad'}">your avg ${pct(st[t].avg)}</span>` : ''}</div>
         <p class="small muted">${esc(TIPS[t].strategy)}</p>
-        <div class="slider"><span class="small muted">Questions</span><input type="range" min="1" max="10" value="3" data-t="${t}"><output>3</output></div>
-        <div class="row mt"><button class="btn sm" data-start="${t}">Start <span class="arrow">→</span></button><span class="spacer"></span><a class="small" href="#/tricks/${t}">Tips</a></div></div>`).join('')}</div>` : ''; }).join('');
-    sliders($('#plist'));
-    $('#plist').querySelectorAll('[data-start]').forEach(b => b.onclick = () => {
-      const n = $('#plist').querySelector(`input[data-t="${b.dataset.start}"]`).value;
-      location.hash = `#/go/${b.dataset.start}/${n}`;
-    });
+        <div class="row mt"><button class="btn sm" data-start="${t}">Start one question <span class="arrow">→</span></button><span class="spacer"></span><a class="small" href="#/tricks/${t}">Tips</a></div></div>`).join('')}</div>` : ''; }).join('');
+    $('#plist').querySelectorAll('[data-start]').forEach(b => b.onclick = () => { location.hash = `#/go/${b.dataset.start}/1`; });
   };
   segmented($('#filt'), render);
   render(filter);
@@ -322,8 +331,9 @@ export function results(id) {
   const b = band({ L: 0, R: 0, W: 0, S: 0, ...a.skills });
   const audio = AUDIO[a.id] || [];
   app().innerHTML = `<div class="row"><h1 style="margin:0">${esc(a.title)}</h1><span class="spacer"></span><span class="muted small">${new Date(a.date).toLocaleString()}</span></div>
-  <p class="muted">${a.results.length} answers submitted${a.partial ? ' (finished early)' : ''}. Step 1: <b>Evaluate</b> to see your scores. Step 2: <b>Summarise</b> to see your mistake patterns and how to fix them.</p>
-  <div class="row"><button class="btn big" id="eval">1 · Evaluate</button><button class="btn accent big" id="summ" ${a.evaluated ? '' : 'disabled'}>2 · Summarise my mistakes</button></div>
+  <p class="muted">${a.results.length === 1 ? '1 question' : a.results.length + ' questions'} submitted. Step 1: <b>Evaluate</b> to see your scores. Step 2: <b>Summarise</b> to see your mistake patterns and how to fix them.</p>
+  <div class="row"><button class="btn big" id="eval">1 · Evaluate</button><button class="btn accent big" id="summ" ${a.evaluated ? '' : 'disabled'}>2 · Summarise my mistakes</button>
+    ${a.kind && a.kind !== 'mock' && a.types?.length ? `<span class="spacer"></span><button class="btn ghost big" id="another">Next question <span class="arrow">→</span></button>` : ''}</div>
   <div id="summout"></div><div id="evalout"></div>`;
   const showEval = () => {
     a.evaluated = true; store.updateAttempt(a); bg().pulse();
@@ -364,6 +374,11 @@ export function results(id) {
     $('#summout').scrollIntoView({ behavior: 'smooth' });
   };
   $('#eval').onclick = () => { showEval(); $('#evalout').scrollIntoView({ behavior: 'smooth' }); };
+  $('#another') && ($('#another').onclick = () => {
+    if (a.kind === 'skill') startSkillTask(a.skill, a.types[0]);
+    else if (a.kind === 'drill') startDrill(a.types);
+    else startPractice(a.types[0], 1);
+  });
   $('#summ').onclick = showSumm;
   if (a.evaluated) showEval();
 }
