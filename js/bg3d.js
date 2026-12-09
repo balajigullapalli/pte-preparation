@@ -28,13 +28,14 @@ export async function initBackground(canvas) {
 
   let mx = 0, my = 0, ripple = 0, rippleT = 0;
   addEventListener('pointermove', e => { mx = e.clientX / innerWidth - 0.5; my = e.clientY / innerHeight - 0.5; });
-  const resize = () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
+  const resize = () => { const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); };
   addEventListener('resize', resize); resize();
+  new ResizeObserver(resize).observe(canvas);
 
   const clock = new THREE.Clock();
   (function loop() {
     requestAnimationFrame(loop);
-    if (document.body.classList.contains('exam') || document.body.classList.contains('dim') || document.hidden) return;
+    if (document.body.classList.contains('exam') || !canvas.closest('.cine') || document.hidden) return;
     const t = clock.getElapsedTime();
     ripple *= 0.985;
     for (const l of lines) {
@@ -54,8 +55,9 @@ export async function initBackground(canvas) {
   })();
 
   const applyTheme = () => {
-    const dark = document.body.classList.contains('dark');
-    mat.color.set(dark ? 0xecebe5 : 0x1f1e1b); mat.opacity = dark ? 0.12 : 0.16;
+    const onHero = !!canvas.closest('.cine');
+    const dark = onHero || document.body.classList.contains('dark');
+    mat.color.set(dark ? 0xf4f2ec : 0x1f1e1b); mat.opacity = onHero ? 0.22 : dark ? 0.12 : 0.16;
   };
   applyTheme();
   api = { setTheme: applyTheme, setProgress() {}, pulse() { ripple = 1; rippleT = clock.getElapsedTime(); } };

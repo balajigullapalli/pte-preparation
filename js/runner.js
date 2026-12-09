@@ -52,15 +52,19 @@ export function runExam({ title, mode = 'practice', sections, onFinish, hint }) 
     <div class="pte-top"><span class="logo">PTE <b>Academic</b></span><span class="grow"></span><span id="ptitle">${esc(title)}</span><span class="clock" id="clock">--:--</span></div>
     <div class="pte-sub"><span id="psec"></span><span id="pcount"></span></div>
     <div class="pte-body" id="pbody"></div>
-    <div class="pte-foot"><button class="pte-btn grey" id="quit">Finish early</button><span style="flex:1"></span>
-      ${canRecognise ? '' : '<span style="font-size:12px;color:#b26a00">⚠ Speech recognition needs Google Chrome/Edge — speaking will use typed transcripts.</span>'}
-      <button class="pte-btn" id="next">Next</button></div></div>`;
+    <div class="pte-foot"><button class="pte-btn grey" id="quit">Exit</button><span style="flex:1"></span>
+      ${canRecognise ? '' : '<span style="font-size:12px;color:#b26a00">Speech recognition needs Google Chrome/Edge — speaking will use typed transcripts.</span>'}
+      <button class="pte-btn outline" id="submitnow">Submit</button><button class="pte-btn" id="next">Next</button></div></div>`;
   const body = app.querySelector('#pbody'), clockEl = app.querySelector('#clock');
   app.querySelector('#next').onclick = () => advance();
-  app.querySelector('#quit').onclick = async () => {
-    if (!confirm('Finish now and submit what you have answered so far?')) return;
-    await collectCurrent(); finish(true);
+  // Submit is always available: it scores only the questions reached so far.
+  app.querySelector('#submitnow').onclick = async () => {
+    const last = idx === flat.length - 1;
+    const done = flat.slice(0, idx + 1).filter(f => !TASKS[f.type].unscored).length;
+    if (!last && !confirm(`Submit ${done} question${done === 1 ? '' : 's'} now and see your results? The rest will be skipped.`)) return;
+    await collectCurrent(); finish(!last, idx);
   };
+  app.querySelector('#quit').onclick = () => { if (confirm('Leave this test without saving?')) { handle.abort(); location.hash = '#/'; } };
 
   function setClock(sec, onEnd) {
     clearInterval(clockTimer);
@@ -102,11 +106,13 @@ export function runExam({ title, mode = 'practice', sections, onFinish, hint }) 
     show(idx + 1);
   }
 
-  function finish(partial = false) {
-    if (aborted) return; aborted = true; window.__exam = null;
+  function finish(partial = false, upto = flat.length - 1) {
+    if (aborted) return;
+    const out = flat.slice(0, upto + 1).map((f, i) => ({ type: f.type, item: f.item, response: responses[i] || {}, audioUrl: audios[i] })).filter(x => !TASKS[x.type].unscored);
+    if (!out.length) { alert('Answer at least one question before submitting.'); return; }
+    aborted = true; window.__exam = null;
     clearInterval(clockTimer); stopSpeaking();
     document.body.classList.remove('exam');
-    const out = flat.map((f, i) => ({ type: f.type, item: f.item, response: responses[i] || {}, audioUrl: audios[i] })).filter(x => !TASKS[x.type].unscored);
     onFinish(out, partial);
   }
 
@@ -129,8 +135,9 @@ export function runExam({ title, mode = 'practice', sections, onFinish, hint }) 
     idx = i; curSection = f.section;
     const num = flat.slice(0, i + 1).filter(x => !TASKS[x.type].unscored).length;
     app.querySelector('#psec').textContent = `${secName(f)} · ${TASKS[f.type].name}`;
-    const nb = app.querySelector('#next'); const last = i === flat.length - 1;
-    nb.textContent = last ? 'Submit' : 'Next'; nb.classList.toggle('submit', last);
+    const nb = app.querySelector('#next'), sb = app.querySelector('#submitnow'); const last = i === flat.length - 1;
+    nb.style.display = last ? 'none' : '';               // last (or only) question: Submit only, no Next
+    sb.classList.toggle('submit', last); sb.classList.toggle('outline', !last);
     app.querySelector('#pcount').textContent = TASKS[f.type].unscored ? 'Not scored' : `${num} of ${scored}`;
     if (strict && !sectionEnd && SECTION_TIME[f.section] && !(f.section === 'L' && f.type === 'SST')) sectionEnd = Date.now() + SECTION_TIME[f.section] * 1000;
     if (f.section === 'SW') sectionEnd = null;

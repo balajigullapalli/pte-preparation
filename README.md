@@ -11,7 +11,7 @@ Live site (after GitHub Pages is on): **https://balajigullapalli.github.io/pte-p
 |---|---|
 | **Home** | Interactive 3D page and the **Superior Meter**. It has 4 gauges with target markers, a % progress bar to Superior, and your predicted points band. The meter updates after every attempt. |
 | **Mock Tests** | Unlimited mocks: Mock #N is always the same seeded test. **Full** mocks take about 2 hours and follow the real order and timings. **Quick** mocks take about 45 minutes. Audio plays once and each part has its own section clock. |
-| **One-skill tests** | Writing, Speaking, Reading or Listening on its own: one continuous section with only that skill's questions, ending with **Submit** → Evaluate. |
+| **One-skill tests** | Pick ONE task (e.g. just the essay) and submit it on its own, or take the full set for that skill. Submit is available on every question; Next disappears on the last one. |
 | **Practice** | Any of the 22 question types, ×1/3/5/10. Practice mode lets you replay audio and skip prep time. |
 | **Evaluate** | Score for each question, each skill and overall, plus the points band. Shows your answer next to the correct or model answer, trait scores, and what went wrong. |
 | **Summarise** | What went wrong, how to improve, tricks and cheat codes, templates and how to learn. Ranked by impact on your gap skills. |

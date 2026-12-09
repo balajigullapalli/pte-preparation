@@ -1,5 +1,5 @@
 // All pages of the site (except the exam frame itself).
-import { TASKS, ORDER, TARGETS, SKILLS, SECTION_NAMES } from './tasks.js';
+import { TASKS, ORDER, TARGETS, SKILLS, SECTION_NAMES, SKILL_TESTS, SKILL_TEST_NAMES } from './tasks.js';
 import { buildItems, buildMock, buildSkillTest, buildDrill, rng, shuffle } from './generate.js';
 import { score, skillScores, overall, band, words, lcsLen, issueText } from './scoring.js';
 import { TIPS, SKILL_ADVICE, summarise } from './feedback.js';
@@ -104,58 +104,84 @@ export function home() {
   const shown = currentSkills();
   const prog = superiorProgress(shown);
   const b = band(shown);
-  bg().setProgress(Object.fromEntries(SK.map(k => [k, shown[k] / SUP[k]])));
   const stages = roadmap(); const now = stages.findIndex(x => !x.done);
   const cur = stages[now];
   const pats = analyse(s.attempts).filter(p => !p.fixed).slice(0, 3);
   app().innerHTML = `
-  ${!s.seenIntro ? `<div class="card primary reveal" id="intro"><div class="row"><h3 style="margin:0">How this site works</h3><span class="spacer"></span><button class="btn sm ghost" id="gotit">Got it</button></div>
-    <div class="grid g3 mt">
-      <div><b>1. Take a test</b><p class="small muted">A quick mock, one section, or a single question type.</p></div>
-      <div><b>2. Evaluate → Summarise</b><p class="small muted">See your score, what went wrong and the trick to fix it.</p></div>
-      <div><b>3. Follow "My mistakes"</b><p class="small muted">The site spots your repeating mistakes and drills them until they're gone.</p></div></div></div>` : ''}
-  <section class="hero mt">
-    <div>
-      <span class="eyebrow">Australian PR · Superior English = 20 points</span>
-      <h1 class="mt">Your road to <span class="gradtext">Superior</span></h1>
-      <p class="lead">Targets: <b style="color:var(--L)">Listening 69</b> · <b style="color:var(--R)">Reading 70</b> · <b style="color:var(--W)">Writing 85</b> · <b style="color:var(--S)">Speaking 88</b> — all in one test.</p>
-      <div class="card mt" style="border-left:3px solid var(--accent)">
-        <div class="eyebrow">Step ${now + 1} of 6 · ${esc(cur.t)}</div>
-        <h3 style="margin:.3em 0">${esc(cur.d)}</h3>
-        <a class="btn big mt" href="${cur.go[1]}">${esc(cur.go[0])} <span class="arrow">→</span></a>
+  <section class="cine">
+    <div class="grain"></div>
+    <div class="cine-inner">
+      <div>
+        <div class="eyebrow">Australian PR · Superior English · 20 points</div>
+        <h1 class="display">The road<br>to <em>Superior.</em></h1>
+        <p class="lead">Listening <b>69</b> &nbsp;·&nbsp; Reading <b>70</b> &nbsp;·&nbsp; Writing <b>85</b> &nbsp;·&nbsp; Speaking <b>88</b><br><span class="muted">All four, in one sitting.</span></p>
+        <div class="next-step">
+          <div class="eyebrow">Step ${now + 1} of 6 — ${esc(cur.t)}</div>
+          <p>${esc(cur.d)}</p>
+          <a class="btn big light" href="${cur.go[1]}">${esc(cur.go[0])} <span class="arrow">→</span></a>
+        </div>
+      </div>
+      <div class="glass tilt">
+        <div class="row"><span class="eyebrow" style="margin:0">Superior meter</span><span class="spacer"></span>${pointsBadge(b)}</div>
+        <div class="gauges mt">${SK.map(k => gauge(k, shown[k], SUP[k])).join('')}</div>
+        <div class="row mt" style="align-items:baseline"><span class="bignum" data-count="${Math.round(prog * 100)}" data-suffix="%">0%</span><span class="muted">of the way there</span></div>
+        <div class="progressline"><div style="width:0" id="pl"></div></div>
+        <p class="small muted mt" style="margin-bottom:0">${hasData ? 'Updates after every test — recent tests count most.' : 'Starting from your real PTE result. Take any test to begin tracking.'}</p>
       </div>
     </div>
-    <div class="card reveal">
-      <div class="row"><h3 style="margin:0">Superior meter</h3><span class="spacer"></span>${pointsBadge(b)}</div>
-      <p class="small muted">${hasData ? 'Updated after every test (recent tests count most).' : 'Showing your real PTE result. Take any test to start tracking.'}</p>
-      <div class="gauges">${SK.map(k => gauge(k, shown[k], SUP[k])).join('')}</div>
-      <div class="row mt"><span class="bignum">${Math.round(prog * 100)}%</span><span class="muted">of the way to Superior</span></div>
-      <div class="progressline"><div style="width:0" id="pl"></div></div>
-      <p class="small mt" style="margin-bottom:0">${SK.filter(k => shown[k] < SUP[k]).map(k => `<span class="chip ${k}">${SKILLS[k]} needs +${SUP[k] - shown[k]}</span>`).join(' ') || 'All four skills at Superior — prove it in 2 mocks, then book.'}</p>
-    </div>
+    <a class="scrollcue" href="#roadmap" onclick="event.preventDefault();document.getElementById('roadmap').scrollIntoView({behavior:'smooth'})"><span></span></a>
   </section>
 
-  <h2 class="mt2">Your roadmap</h2>
+  ${!s.seenIntro ? `<div class="card primary mt2" id="intro"><div class="row"><h3 style="margin:0">How this works</h3><span class="spacer"></span><button class="btn sm ghost" id="gotit">Got it</button></div>
+    <div class="grid g3 mt">
+      <div><span class="num-badge">1</span><b>Take a test</b><p class="small muted">A mock, one skill, or a single question — submit whenever you like.</p></div>
+      <div><span class="num-badge">2</span><b>Evaluate, then Summarise</b><p class="small muted">Your score, what went wrong and the exact trick to fix it.</p></div>
+      <div><span class="num-badge">3</span><b>Follow My mistakes</b><p class="small muted">Repeating mistakes are tracked and drilled until they're gone.</p></div></div></div>` : ''}
+
+  <div class="sec-head mt2" id="roadmap"><span class="eyebrow">01</span><h2>The roadmap</h2></div>
   <div class="roadmap">${stages.map((x, i) => `<a class="stage ${x.done ? 'done' : i === now ? 'now' : ''}" href="${x.go[1]}" style="text-decoration:none;color:inherit"><div class="n">${x.done ? '✓' : i + 1}</div><b>${esc(x.t)}</b><span class="muted">${esc(x.d)}</span></a>`).join('')}</div>
 
-  ${pats.length ? `<div class="row mt2"><h2 style="margin:0">Fix these mistakes next</h2><span class="spacer"></span><a href="#/coach">See all my mistakes →</a></div>
-  <div class="grid g3 mt">${pats.map(p => `<div class="card"><div class="row">${skillChips(p.skill)}<span class="spacer"></span><span class="chip bad">${p.count}× ${p.recurring ? '· repeating' : ''}</span></div>
-    <h3 class="mt" style="font-size:1.05rem">${esc(p.title)}</h3><div class="rule small">${esc(p.rule)}</div><a class="btn sm mt" href="${p.drill[1]}">${esc(p.drill[0])}</a></div>`).join('')}</div>` : ''}
+  ${pats.length ? `<div class="sec-head mt2"><span class="eyebrow">02</span><h2>Fix these next</h2><span class="spacer"></span><a href="#/coach">All my mistakes →</a></div>
+  <div class="grid g3">${pats.map(p => `<div class="card tilt"><div class="row">${skillChips(p.skill)}<span class="spacer"></span><span class="chip bad">${p.count}×${p.recurring ? ' · repeating' : ''}</span></div>
+    <h3 class="mt" style="font-size:1.25rem">${esc(p.title)}</h3><div class="rule small">${esc(p.rule)}</div><a class="btn sm mt" href="${p.drill[1]}">${esc(p.drill[0])} <span class="arrow">→</span></a></div>`).join('')}</div>` : ''}
 
-  <h2 class="mt2">Start something</h2>
+  <div class="sec-head mt2"><span class="eyebrow">${pats.length ? '03' : '02'}</span><h2>Start something</h2></div>
   <div class="grid g3">
-    ${[['doc', 'Mock test', 'Full (2 h) or quick (45 min) — real order, timings and one-play audio.', '#/mock'],
-       ['pen', 'Writing test', 'Summaries, essay and dictation only. Your biggest gap.', '#/skill/W'],
+    ${[['doc', 'Mock test', 'Full (2 h) or quick (45 min). Real order, timings, one-play audio.', '#/mock'],
+       ['pen', 'Writing test', 'Pick one task — essay, summary or dictation — and submit it alone.', '#/skill/W'],
        ['mic', 'Speaking test', 'Read Aloud, Repeat Sentence, Describe Image and more.', '#/skill/S'],
-       ['target', 'One question type', 'Practise any of the 22 tasks, as many times as you like.', '#/practice'],
-       ['alert', 'My mistakes', 'Your repeating mistakes, the rule to fix each one, and drills.', '#/coach'],
-       ['cal', '2-week plan', 'A day-by-day plan with checkboxes.', '#/plan']]
-      .map(([i, t, d, h]) => `<a class="card action" href="${h}"><div class="ico">${icon(i)}</div><h3>${t}</h3><p class="muted small" style="margin:0">${d}</p><span class="go">Start <span class="arrow">→</span></span></a>`).join('')}
+       ['target', 'One question type', 'Any of the 22 tasks, with tips on screen.', '#/practice'],
+       ['alert', 'My mistakes', 'Repeating mistakes, the rule for each, and drills.', '#/coach'],
+       ['cal', 'Two-week plan', 'A day-by-day plan with checkboxes.', '#/plan']]
+      .map(([i, t, d, h]) => `<a class="card action" href="${h}"><div class="ico">${icon(i)}</div><h3>${t}</h3><p class="muted small" style="margin:0">${d}</p><span class="go">Open <span class="arrow">→</span></span></a>`).join('')}
   </div>`;
+  // move the 3D canvas into the hero
+  const cv = document.getElementById('bg3d'); app().querySelector('.cine').prepend(cv); bg().setTheme?.();
   requestAnimationFrame(() => { $('#pl') && ($('#pl').style.width = Math.round(prog * 100) + '%'); });
   animateGauges();
   $('#gotit') && ($('#gotit').onclick = () => { s.seenIntro = true; store.save(); $('#intro').remove(); });
 }
+
+// ---------------- ONE-SKILL TEST PAGE (pick one task and submit it alone, or take the full set) ----------------
+const TASK_ICON = { SWT: 'doc', WE: 'pen', SST: 'head', WFD: 'pen', RA: 'book', RS: 'mic', DI: 'target', RL: 'head', ASQ: 'mic', SGD: 'mic', RTS: 'mic',
+  RWFIB: 'book', RMCMA: 'book', RO: 'book', RFIB: 'book', RMCSA: 'book', LMCMA: 'head', LFIB: 'head', HCS: 'head', LMCSA: 'head', SMW: 'head', HIW: 'head' };
+const taskTime = t => { const x = TASKS[t]; if (x.kind === 'write') return `${Math.round(x.time / 60)} min`; if (x.kind === 'speak') return `${x.prep ? x.prep + 's prep + ' : ''}${x.time}s speaking`; return t === 'WFD' ? '≈ 1 min' : '1–2 min'; };
+export function skillPage(k) {
+  const plan = SKILL_TESTS[k]; const types = ORDER.filter(t => plan[t]);
+  const total = Object.values(plan).reduce((a, b) => a + b, 0);
+  const st = store.typeStats();
+  app().innerHTML = `<div class="sec-head"><span class="eyebrow" style="color:${COLOR[k]}">${SKILLS[k]} · target ${SUP[k]}</span><h1>${SKILL_TEST_NAMES[k]}</h1></div>
+  <p class="lead muted">Choose <b>one task</b> and submit it on its own — or take the full set of ${total} questions. Either way you finish with <b>Submit</b>, then <b>Evaluate</b>.</p>
+  <div class="grid g2 mt">${types.map(t => `<a class="card action" href="#/skill/${k}/${t}">
+      <div class="row"><div class="ico" style="color:${COLOR[k]}">${icon(TASK_ICON[t])}</div><span class="spacer"></span>${st[t] ? `<span class="chip ${st[t].avg >= .8 ? 'good' : st[t].avg >= .5 ? 'warn' : 'bad'}">your avg ${pct(st[t].avg)}</span>` : ''}</div>
+      <h3>${TASKS[t].name}</h3><p class="muted small" style="margin:0">${esc(TIPS[t].strategy)}</p>
+      <div class="row small muted mt"><span>1 question</span><span>·</span><span>${taskTime(t)}</span></div>
+      <span class="go">Start this task <span class="arrow">→</span></span></a>`).join('')}</div>
+  <div class="card soft mt row"><div><b>Full ${SKILLS[k].toLowerCase()} set</b><div class="small muted">${types.map(t => `${TASKS[t].name} ×${plan[t]}`).join(' · ')}</div></div><span class="spacer"></span>
+    <a class="btn" href="#/skill/${k}/all">Take all ${total} <span class="arrow">→</span></a></div>`;
+}
+export const startSkillTask = (k, t) => start({ title: `${TASKS[t].name} — ${SKILL_TEST_NAMES[k]}`, mode: 'mock',
+  sections: [{ key: 'X' + k, label: SKILL_TEST_NAMES[k], items: buildItems(t, 1, Date.now()) }], meta: { kind: 'skill', skill: k, types: [t] } });
 
 // ---------------- MOCKS ----------------
 export function mocks() {

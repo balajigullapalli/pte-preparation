@@ -2,7 +2,7 @@
 import * as V from './views.js';
 import { initBackground, bg } from './bg3d.js';
 import { TASKS } from './tasks.js';
-import { initUI } from './ui.js';
+import { initUI, enhance } from './ui.js';
 
 initUI();
 
@@ -19,6 +19,7 @@ themeBtn.onclick = () => setTheme(!document.body.classList.contains('dark'));
 initBackground(document.getElementById('bg3d')).then(() => bg().setTheme?.());
 
 function route() {
+  const cv = document.getElementById('bg3d'); if (cv.parentElement !== document.body) document.body.prepend(cv);
   if (window.__exam) { window.__exam.abort(); window.__exam = null; }
   document.body.classList.remove('navopen', 'exam');
   const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean);
@@ -33,7 +34,8 @@ function route() {
       case 'mock': return a === 'start' ? V.startMock(Math.max(1, +b || 1), c === 'quick' ? 'quick' : 'full') : V.mocks();
       case 'practice': return V.practice();
       case 'go': return TASKS[a] ? V.startPractice(a, Math.min(20, Math.max(1, +b || 3))) : V.practice();
-      case 'skill': return ['L', 'R', 'W', 'S'].includes(a) ? V.startSkill(a) : V.mocks();
+      case 'skill': if (!['L', 'R', 'W', 'S'].includes(a)) return V.mocks();
+        return b === 'all' ? V.startSkill(a) : TASKS[b] ? V.startSkillTask(a, b) : V.skillPage(a);
       case 'coach': case 'drill': return V.coach();
       case 'results': return V.results(a);
       case 'plan': return V.plan();
@@ -47,5 +49,13 @@ function route() {
     document.getElementById('app').innerHTML = `<div class="card">Something went wrong: ${e.message}. <a href="#/">Home</a></div>`;
   }
 }
-addEventListener('hashchange', route);
-route();
+function go() {
+  route();
+  const app = document.getElementById('app');
+  if (!document.body.classList.contains('exam')) { app.classList.remove('page-in'); void app.offsetWidth; app.classList.add('page-in'); enhance(app); }
+  document.body.classList.toggle('home', !location.hash.replace(/^#\/?/, ''));
+}
+addEventListener('hashchange', go);
+go();
+// nav: transparent over the cinematic hero, solid after scrolling
+addEventListener('scroll', () => document.body.classList.toggle('scrolled', scrollY > 40), { passive: true });

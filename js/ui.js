@@ -55,3 +55,53 @@ const P = {
   check: '<path d="M20 6 9 17l-5-5"/>',
 };
 export const icon = n => `<svg class="i" viewBox="0 0 24 24">${P[n] || ''}</svg>`;
+
+// ---------- cinematic interactions ----------
+const finePointer = matchMedia('(pointer: fine)').matches;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// 3D tilt + moving glare on cards (used on action cards and anything with .tilt)
+function tilt(root) {
+  if (!finePointer || reduce) return;
+  root.querySelectorAll('.card.action, .tilt').forEach(el => {
+    if (el.dataset.tilt) return; el.dataset.tilt = 1;
+    el.addEventListener('pointermove', e => {
+      const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+      el.style.transform = `perspective(900px) rotateX(${(0.5 - y) * 7}deg) rotateY(${(x - 0.5) * 9}deg) translateY(-3px)`;
+      el.style.setProperty('--gx', x * 100 + '%'); el.style.setProperty('--gy', y * 100 + '%');
+    });
+    el.addEventListener('pointerleave', () => { el.style.transform = ''; });
+  });
+}
+
+// Primary buttons lean towards the cursor
+function magnetic(root) {
+  if (!finePointer || reduce) return;
+  root.querySelectorAll('.btn.big, .btn.mag').forEach(b => {
+    if (b.dataset.mag) return; b.dataset.mag = 1;
+    b.addEventListener('pointermove', e => { const r = b.getBoundingClientRect(); b.style.transform = `translate(${(e.clientX - r.left - r.width / 2) * 0.18}px, ${(e.clientY - r.top - r.height / 2) * 0.25}px)`; });
+    b.addEventListener('pointerleave', () => { b.style.transform = ''; });
+  });
+}
+
+// Scroll-reveal: fade, rise and un-blur as sections enter the viewport
+let io;
+function reveal(root) {
+  if (reduce || !('IntersectionObserver' in window)) return;
+  io ??= new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { rootMargin: '0px 0px -8% 0px' });
+  root.querySelectorAll(':scope > .card, :scope > .grid > .card, :scope > .grid > a.card, :scope > h2, :scope > .roadmap, :scope > .sec-head, :scope > section:not(.cine)').forEach((el, i) => {
+    if (el.classList.contains('rv')) return;
+    el.classList.add('rv'); el.style.transitionDelay = (i % 4) * 60 + 'ms'; io.observe(el);
+  });
+}
+
+// Animate numbers marked data-count from 0
+function countUp(root) {
+  root.querySelectorAll('[data-count]').forEach(el => {
+    const to = +el.dataset.count, suffix = el.dataset.suffix || ''; const t0 = performance.now();
+    const step = t => { const p = Math.min(1, (t - t0) / 1200), v = Math.round(to * (1 - Math.pow(1 - p, 3))); el.textContent = v + suffix; if (p < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  });
+}
+
+export function enhance(root = document.getElementById('app')) { tilt(root); magnetic(root); reveal(root); countUp(root); }
